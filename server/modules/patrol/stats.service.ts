@@ -137,20 +137,22 @@ export class StatsService {
     const taskRows = await this.db
       .select({
         roomName: checkTasks.roomName,
+        roomNameTh: checkTasks.roomNameTh,
         tasks: count(),
         completed:
           sql<number>`sum(case when ${checkTasks.status} = 'completed' then 1 else 0 end)`,
       })
       .from(checkTasks)
-      .groupBy(checkTasks.roomName);
+      .groupBy(checkTasks.roomName, checkTasks.roomNameTh);
 
     const exceptionRows = await this.db
       .select({
         roomName: exceptionOrders.roomName,
+        roomNameTh: exceptionOrders.roomNameTh,
         exceptions: count(),
       })
       .from(exceptionOrders)
-      .groupBy(exceptionOrders.roomName);
+      .groupBy(exceptionOrders.roomName, exceptionOrders.roomNameTh);
 
     const roomMap = new Map<string, RoomStat>();
     for (const row of taskRows) {
@@ -159,9 +161,11 @@ export class StatsService {
       if (prev) {
         prev.tasks += Number(row.tasks ?? 0);
         prev.completed += Number(row.completed ?? 0);
+        prev.roomNameTh ||= row.roomNameTh;
       } else {
         roomMap.set(key, {
           roomName: key,
+          roomNameTh: row.roomNameTh,
           tasks: Number(row.tasks ?? 0),
           completed: Number(row.completed ?? 0),
           exceptions: 0,
@@ -174,9 +178,11 @@ export class StatsService {
       const exceptions = Number(row.exceptions ?? 0);
       if (prev) {
         prev.exceptions += exceptions;
+        prev.roomNameTh ||= row.roomNameTh;
       } else {
         roomMap.set(key, {
           roomName: key,
+          roomNameTh: row.roomNameTh,
           tasks: 0,
           completed: 0,
           exceptions,

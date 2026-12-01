@@ -13,5 +13,14 @@
   "isArray": "{field}必须是数组",
   "arrayMinSize": "{field}至少需要{min}项",
   "isUuid": "{field}必须是有效的UUID",
-  "languageUnsupported": "仅支持中文和泰语"
+  "languageUnsupported": "仅支持中文和泰语",
+  "bilingualNameRequired": "中文名称和泰语名称均不能为空",
+  "roomRequired": "机房名称、编号和新记录的泰语名称不能为空",
+  "itemRequired": "项目编号、分类、中文名称和新记录的泰语名称不能为空",
+  "templateNameRequired": "模板中文名称和新记录的泰语名称不能为空",
+  "templateItemRequired": "请至少选择一个点检项目",
+  "planRequired": "请完整填写中文名称、新记录泰语名称、机房、模板和执行人",
+  "cronInvalid": "Cron 表达式无效，请使用五段式“分 时 日 月 周”",
+  "deadlinePositive": "截止时长必须大于 0",
+  "executorInvalid": "执行人无效，请重新选择"
 }

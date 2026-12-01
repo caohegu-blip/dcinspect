@@ -282,6 +282,7 @@ export interface StatsTrendPoint {
 }
 export interface RoomStat {
   roomName: string;
+  roomNameTh?: string | null;
   tasks: number;
   completed: number;
   exceptions: number;

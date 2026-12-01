@@ -1,13 +1,31 @@
 import { useEffect, useMemo, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import { Modal } from '@client/src/components/Modal';
 import { errorMessage } from '@client/src/api/http';
-import type { CheckItemDef, CheckTemplate, SaveTemplateRequest } from '@shared/api.interface';
+import { useLocalizedField } from '@client/src/hooks/use-localized-field';
+import { bilingualPriorityClass } from '@client/src/utils/format-locale';
+import { buildTemplatePayload, type TemplateMaintenancePayload } from '../form-payloads';
+import type { CheckItemDef, CheckTemplate } from '@shared/api.interface';
 
-export default function TemplatesFormDialog({ open, initial, items, onOpenChange, onSubmit }: { open: boolean; initial: CheckTemplate | null; items: CheckItemDef[]; onOpenChange: (open: boolean) => void; onSubmit: (payload: Omit<SaveTemplateRequest, 'nameTh'> & { nameTh?: string }) => Promise<void> }) {
-  const [name, setName] = useState(''); const [description, setDescription] = useState(''); const [ids, setIds] = useState<string[]>([]); const [busy, setBusy] = useState(false); const [error, setError] = useState('');
-  useEffect(() => { if (open) { setName(initial?.name ?? ''); setDescription(initial?.description ?? ''); setIds(initial?.itemIds ?? []); setError(''); } }, [open, initial]);
+export default function TemplatesFormDialog({ open, initial, items, onOpenChange, onSubmit }: { open: boolean; initial: CheckTemplate | null; items: CheckItemDef[]; onOpenChange: (open: boolean) => void; onSubmit: (payload: TemplateMaintenancePayload) => Promise<void> }) {
+  const { t } = useTranslation(['ui', 'common', 'validation']);
+  const { field, language } = useLocalizedField();
+  const [form, setForm] = useState({ name: '', nameTh: '', description: '', descriptionTh: '' });
+  const [ids, setIds] = useState<string[]>([]);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  useEffect(() => { if (open) { setForm({ name: initial?.name ?? '', nameTh: initial?.nameTh ?? '', description: initial?.description ?? '', descriptionTh: initial?.descriptionTh ?? '' }); setIds(initial?.itemIds ?? []); setError(''); } }, [open, initial]);
   const groups = useMemo(() => { const map = new Map<string, CheckItemDef[]>(); for (const item of items) map.set(item.category, [...(map.get(item.category) ?? []), item]); return [...map.entries()]; }, [items]);
+  const update = (key: keyof typeof form, value: string) => setForm((old) => ({ ...old, [key]: value }));
   const toggle = (id: string) => setIds((old) => old.includes(id) ? old.filter((value) => value !== id) : [...old, id]);
-  async function save() { if (!name.trim()) { setError('模板名称不能为空'); return; } if (!ids.length) { setError('请至少选择一个点检项目'); return; } setBusy(true); setError(''); try { await onSubmit({ name: name.trim(), description: description.trim() || undefined, itemIds: ids }); onOpenChange(false); } catch (saveError) { setError(errorMessage(saveError)); } finally { setBusy(false); } }
-  return <Modal open={open} title={initial ? '编辑检查模板' : '新建检查模板'} busy={busy} onClose={() => onOpenChange(false)}><div className="field-grid"><div className="field field-full"><label>模板名称 *</label><input className="input" value={name} onChange={(e) => setName(e.target.value)} /></div><div className="field field-full"><label>用途说明</label><textarea className="textarea" value={description} onChange={(e) => setDescription(e.target.value)} /></div><div className="field field-full"><label>点检项目 · 已选 {ids.length} 项</label><div className="selection-list">{groups.map(([category, group]) => <section key={category} className="selection-group"><strong>{category}</strong>{group?.map((item) => <label className={`selection-item ${ids.includes(item.id) ? 'selected' : ''}`} key={item.id}><input type="checkbox" checked={ids.includes(item.id)} onChange={() => toggle(item.id)} /><span><b>{item.code} · {item.name}</b><small>{item.standard || '未填写标准'}</small></span></label>)}</section>)}</div></div></div>{error ? <div className="form-error" style={{ marginTop: 14 }}>{error}</div> : null}<div className="modal-actions"><button className="btn btn-ghost" disabled={busy} onClick={() => onOpenChange(false)}>取消</button><button className="btn btn-primary" disabled={busy} onClick={() => void save()}>{busy ? '保存中…' : '保存模板'}</button></div></Modal>;
+  async function save() {
+    if (!form.name.trim() || (!initial && !form.nameTh.trim())) { setError(t('templateNameRequired', { ns: 'validation' })); return; }
+    if (!ids.length) { setError(t('templateItemRequired', { ns: 'validation' })); return; }
+    setBusy(true); setError('');
+    try { await onSubmit(buildTemplatePayload({ ...form, itemIds: ids }, !initial)); onOpenChange(false); }
+    catch (saveError) { setError(errorMessage(saveError)); }
+    finally { setBusy(false); }
+  }
+  const historicalFallback = Boolean(initial && !initial.nameTh?.trim());
+  return <Modal open={open} title={initial ? t('templateEditTitle') : t('templateCreateTitle')} busy={busy} onClose={() => onOpenChange(false)}><div className={`bilingual-form ${bilingualPriorityClass(language)}`}><div className="field bilingual-field zh-field"><label>{t('templateNameZh')}</label><input className="input" value={form.name} onChange={(event) => update('name', event.target.value)} /></div><div className="field bilingual-field th-field"><label>{t('templateNameTh')}</label><input className="input" value={form.nameTh} onChange={(event) => update('nameTh', event.target.value)} />{historicalFallback && !form.nameTh.trim() ? <small>{t('fallbackHint', { ns: 'common' })}</small> : null}</div><div className="field bilingual-field zh-field"><label>{t('templateDescriptionZh')}</label><textarea className="textarea" value={form.description} onChange={(event) => update('description', event.target.value)} /></div><div className="field bilingual-field th-field"><label>{t('templateDescriptionTh')}</label><textarea className="textarea" value={form.descriptionTh} onChange={(event) => update('descriptionTh', event.target.value)} />{form.description.trim() && !form.descriptionTh.trim() ? <small>{t('fallbackHint', { ns: 'common' })}</small> : null}</div><div className="field field-full"><label>{t('templateItemsSelected', { count: ids.length })}</label><div className="selection-list">{groups.map(([category, group]) => <section key={category} className="selection-group"><strong>{field(category, group[0]?.categoryTh)}</strong>{group.map((item) => <label className={`selection-item ${ids.includes(item.id) ? 'selected' : ''}`} key={item.id}><input type="checkbox" checked={ids.includes(item.id)} onChange={() => toggle(item.id)} /><span><b>{item.code} · {field(item.name, item.nameTh)}</b><small>{field(item.standard, item.standardTh, t('templateNoStandard'))}</small></span></label>)}</section>)}</div></div></div>{error ? <div className="form-error modal-error">{error}</div> : null}<div className="modal-actions"><button className="btn btn-ghost" disabled={busy} onClick={() => onOpenChange(false)}>{t('cancel', { ns: 'common' })}</button><button className="btn btn-primary" disabled={busy} onClick={() => void save()}>{busy ? t('saving', { ns: 'common' }) : t('templateSave')}</button></div></Modal>;
 }

@@ -24,13 +24,16 @@ axiosForBackend.interceptors.response.use((response) => response, (error) => {
 });
 export function errorMessage(error: unknown): string {
   if (axios.isAxiosError(error)) {
-    if (error.response?.status === 403) return '无操作权限，请联系管理员分配角色';
-    const message = error.response?.data?.message;
-    if (Array.isArray(message)) return message.join('；');
-    if (typeof message === 'string') return message;
-    if (!error.response) return '无法连接服务，请检查网络后重试';
+    const responseData = error.response?.data;
+    const message = responseData?.error?.message ?? responseData?.message;
+    if (Array.isArray(message)) return message.join(i18n.t('messageSeparator', { ns: 'common' }));
+    if (typeof message === 'string' && message.trim()) return message;
+    if (error.response?.status === 403) return i18n.t('forbiddenError', { ns: 'common' });
+    if (!error.response) return i18n.t('networkError', { ns: 'common' });
   }
-  return error instanceof Error ? error.message : '操作失败，请重试';
+  return error instanceof Error && error.message
+    ? error.message
+    : i18n.t('genericError', { ns: 'common' });
 }
 export async function listLocalUsers(): Promise<LocalProfile[]> {
   return (await axiosForBackend.get<LocalProfile[]>('/api/auth/users')).data;

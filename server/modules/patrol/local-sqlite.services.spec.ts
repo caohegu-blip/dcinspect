@@ -42,6 +42,7 @@ describe('local SQLite patrol services', () => {
       planName: '每日巡检',
       roomId,
       roomName: '一号机房',
+      roomNameTh: 'ห้องเครื่องหนึ่ง',
       frequency: 'cron',
       periodKey: `period:${roomId}`,
       executorId: 'inspector-1',
@@ -61,6 +62,7 @@ describe('local SQLite patrol services', () => {
       taskId: null,
       taskNo: null,
       roomName: '一号机房',
+      roomNameTh: 'ห้องเครื่องหนึ่ง',
       itemName: '温湿度',
       level: 'normal',
       description: '温度异常',
@@ -94,7 +96,7 @@ describe('local SQLite patrol services', () => {
       exceptions: 1,
     });
     expect(stats.byRoom).toEqual([
-      { roomName: '一号机房', tasks: 1, completed: 1, exceptions: 1 },
+      { roomName: '一号机房', roomNameTh: 'ห้องเครื่องหนึ่ง', tasks: 1, completed: 1, exceptions: 1 },
     ]);
 
     database.close();
