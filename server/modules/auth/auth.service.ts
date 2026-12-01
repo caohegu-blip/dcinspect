@@ -1,11 +1,11 @@
 import { randomUUID } from 'node:crypto';
 import {
-  ConflictException,
+  HttpStatus,
   Inject,
   Injectable,
   OnModuleInit,
-  UnauthorizedException,
 } from '@nestjs/common';
+import { LocalizedHttpException } from '../../common/interfaces/localized-exception';
 import { JwtService } from '@nestjs/jwt';
 import { compare, hash } from 'bcryptjs';
 import { eq } from 'drizzle-orm';
@@ -45,7 +45,7 @@ export class AuthService implements OnModuleInit {
       .from(users)
       .where(eq(users.username, input.username))
       .get();
-    if (existing) throw new ConflictException('用户名已存在');
+    if (existing) throw new LocalizedHttpException('errors.usernameExists', {}, HttpStatus.CONFLICT);
 
     this.db.insert(users).values({
       id: input.id,
@@ -142,7 +142,7 @@ export class AuthService implements OnModuleInit {
       .where(eq(users.username, username.trim()))
       .get();
     if (!record || !record.enabled || !(await compare(password, record.passwordHash))) {
-      throw new UnauthorizedException('用户名或密码错误');
+      throw new LocalizedHttpException('errors.authFailed', {}, HttpStatus.UNAUTHORIZED);
     }
 
     const user = this.toLocalUser(record);
@@ -161,7 +161,7 @@ export class AuthService implements OnModuleInit {
 
   async getCurrentUser(id: string): Promise<LocalUser> {
     const record = this.db.select().from(users).where(eq(users.id, id)).get();
-    if (!record || !record.enabled) throw new UnauthorizedException('登录状态已失效');
+    if (!record || !record.enabled) throw new LocalizedHttpException('errors.authInactive', {}, HttpStatus.UNAUTHORIZED);
     return this.toLocalUser(record);
   }
 

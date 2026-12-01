@@ -1,23 +1,40 @@
-import { INestApplication, ValidationPipe } from '@nestjs/common';
-import { NestFactory } from '@nestjs/core';
-import { describe, expect, it, beforeAll, afterAll } from 'vitest';
-import request from 'supertest';
-import { mkdtempSync } from 'node:fs';
+import { randomUUID } from 'node:crypto';
+import { existsSync, mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { INestApplication, ValidationPipe } from '@nestjs/common';
+import { NestFactory } from '@nestjs/core';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import request, { type Test } from 'supertest';
 import { AppModule } from './app.module';
 import { validationExceptionFactory } from './common/validation';
+import { LOCAL_DATABASE, type LocalDatabase } from './database/database';
+import { checkTasks, exceptionOrders } from './database/schema';
+import type { TaskCheckItem } from '@shared/api.interface';
+
+const SEED_ROOM_ID = '20000000-0000-4000-8000-000000000001';
+const SEED_TEMPLATE_ID = '30000000-0000-4000-8000-000000000001';
+const SEED_PLAN_ID = '40000000-0000-4000-8000-000000000001';
+const MISSING_ID = '99999999-9999-4999-8999-999999999999';
+const SPECIAL_ITEM_NAME = '温度「A&B」/ห้อง#1';
 
 describe('bilingual HTTP errors', () => {
   let app: INestApplication;
+  let db: LocalDatabase;
+  let dataDir: string;
+  let adminToken: string;
+  let inspectorToken: string;
 
   beforeAll(async () => {
-    process.env.DCINSPECT_DATA_DIR = mkdtempSync(join(tmpdir(), 'dcinspect-i18n-'));
-    const moduleRef = await NestFactory.create(AppModule);
-    app = moduleRef;
+    dataDir = mkdtempSync(join(tmpdir(), 'dcinspect-i18n-'));
+    process.env.DCINSPECT_DATA_DIR = dataDir;
+    app = await NestFactory.create(AppModule, { logger: false });
     app.useGlobalPipes(new ValidationPipe({ transform: true, whitelist: true, exceptionFactory: validationExceptionFactory }));
     app.getHttpAdapter().get('/test-unknown', () => { throw new Error('secret-token/password'); });
     await app.init();
+    db = app.get(LOCAL_DATABASE);
+    adminToken = await token('admin', 'Admin123!');
+    inspectorToken = await token('inspector', 'Inspector123!');
   });
 
   afterAll(async () => app.close());
@@ -27,42 +44,94 @@ describe('bilingual HTTP errors', () => {
     return response.body.accessToken as string;
   }
 
-  it('returns Chinese for missing token by default and zh-CN', async () => {
-    const [defaultResponse, zhResponse] = await Promise.all([
-      request(app.getHttpServer()).get('/api/rooms'),
-      request(app.getHttpServer()).get('/api/rooms').set('Accept-Language', 'zh-CN'),
-    ]);
-    expect(defaultResponse.status).toBe(401);
-    expect(defaultResponse.body.error.message).toBe('请先登录');
-    expect(zhResponse.status).toBe(401);
-    expect(zhResponse.body.error.message).toBe('请先登录');
-  });
+  function withAuth(test: Test, value = adminToken): Test {
+    return test.set('Authorization', `Bearer ${value}`);
+  }
 
-  it('returns Thai for missing token with th-TH and q values', async () => {
-    const response = await request(app.getHttpServer())
-      .get('/api/rooms')
-      .set('Accept-Language', 'en-US;q=0.9, th-TH;q=0.8, zh;q=0.7');
+  function taskItem(overrides: Partial<TaskCheckItem> = {}): TaskCheckItem {
+    return {
+      itemId: randomUUID(),
+      name: SPECIAL_ITEM_NAME,
+      nameTh: 'รายการพิเศษ',
+      category: '环境',
+      categoryTh: 'สภาพแวดล้อม',
+      standard: '标准',
+      standardTh: 'มาตรฐาน',
+      method: '观察',
+      methodTh: 'สังเกต',
+      unit: '',
+      resultType: 'normal_abnormal',
+      photoMode: 'none',
+      photoCount: 0,
+      exceptionLevel: 'normal',
+      sort: 1,
+      result: '',
+      value: '',
+      description: '',
+      photos: [],
+      remark: '',
+      ...overrides,
+    };
+  }
+
+  function insertTask(item: TaskCheckItem): string {
+    const id = randomUUID();
+    const now = new Date().toISOString();
+    db.insert(checkTasks).values({
+      id,
+      taskNo: `HTTP-${id}`,
+      planId: null,
+      planName: '测试计划',
+      roomId: SEED_ROOM_ID,
+      roomName: '测试机房',
+      frequency: 'cron',
+      periodKey: `http:${id}`,
+      executorId: '00000000-0000-4000-8000-000000000002',
+      executorName: '本地巡检员',
+      plannedDate: '2026-12-01',
+      deadline: now,
+      status: 'pending',
+      items: [item],
+      createdAt: now,
+      updatedAt: now,
+    }).run();
+    return id;
+  }
+
+  function insertException(status: 'open' | 'processing' | 'checking' | 'closed'): string {
+    const id = randomUUID();
+    const now = new Date().toISOString();
+    db.insert(exceptionOrders).values({
+      id,
+      orderNo: `EX-HTTP-${id}`,
+      roomName: '测试机房',
+      itemName: SPECIAL_ITEM_NAME,
+      level: 'normal',
+      description: '异常',
+      photos: [],
+      reporterId: 'reporter',
+      reporterName: '报告人',
+      handlePhotos: [],
+      status,
+      createdAt: now,
+      updatedAt: now,
+    }).run();
+    return id;
+  }
+
+  it.each([
+    [undefined, '请先登录'],
+    ['zh-CN', '请先登录'],
+    ['zh', '请先登录'],
+    ['th-TH', 'กรุณาเข้าสู่ระบบก่อน'],
+    ['en-US;q=0.9, th-TH;q=0.8, zh;q=0.7', 'กรุณาเข้าสู่ระบบก่อน'],
+    ['en-US, fr-FR;q=0.8', '请先登录'],
+  ])('negotiates missing-token errors for Accept-Language %s', async (language, expected) => {
+    const call = request(app.getHttpServer()).get('/api/rooms');
+    if (language) call.set('Accept-Language', language);
+    const response = await call;
     expect(response.status).toBe(401);
-    expect(response.body.error.message).toBe('กรุณาเข้าสู่ระบบก่อน');
-  });
-
-  it('falls back to Chinese for unsupported languages', async () => {
-    const response = await request(app.getHttpServer())
-      .get('/api/rooms')
-      .set('Accept-Language', 'en-US, fr-FR;q=0.8');
-    expect(response.status).toBe(401);
-    expect(response.body.error.message).toBe('请先登录');
-  });
-
-  it('localizes bad login in both languages', async () => {
-    const [zhResponse, thResponse] = await Promise.all([
-      request(app.getHttpServer()).post('/api/auth/login').set('Accept-Language', 'zh').send({ username: 'bad', password: 'bad' }),
-      request(app.getHttpServer()).post('/api/auth/login').set('Accept-Language', 'th').send({ username: 'bad', password: 'bad' }),
-    ]);
-    expect(zhResponse.status).toBe(401);
-    expect(zhResponse.body.error.message).toBe('用户名或密码错误');
-    expect(thResponse.status).toBe(401);
-    expect(thResponse.body.error.message).toBe('ชื่อผู้ใช้หรือรหัสผ่านไม่ถูกต้อง');
+    expect(response.body.error).toMatchObject({ code: 'UNAUTHORIZED', message: expected });
   });
 
   it('handles wildcard and q=0 deterministically and hides unknown internals', async () => {
@@ -79,36 +148,173 @@ describe('bilingual HTTP errors', () => {
     expect(JSON.stringify(unknown.body)).not.toContain('secret-token');
   });
 
-  it('localizes validation failures', async () => {
-    const response = await request(app.getHttpServer())
-      .post('/api/rooms')
-      .set('Accept-Language', 'th-TH')
-      .set('Authorization', `Bearer ${await token('admin', 'Admin123!')}`)
-      .send({});
+  const dynamicCases = [
+    { key: 'resultRequired', language: 'zh', patch: { photoMode: 'required', result: '', photos: [] }, expected: `点检项「${SPECIAL_ITEM_NAME}」必须填写检查结果` },
+    { key: 'resultRequired', language: 'th-TH', patch: { photoMode: 'required', result: '', photos: [] }, expected: `รายการตรวจสอบ「${SPECIAL_ITEM_NAME}」ต้องระบุผลการตรวจสอบ` },
+    { key: 'photoRequired', language: 'zh', patch: { photoMode: 'required', result: 'normal', photos: [] }, expected: `点检项「${SPECIAL_ITEM_NAME}」必须上传照片` },
+    { key: 'photoRequired', language: 'th-TH', patch: { photoMode: 'required', result: 'normal', photos: [] }, expected: `รายการตรวจสอบ「${SPECIAL_ITEM_NAME}」ต้องอัปโหลดรูปภาพ` },
+    { key: 'abnormalDescriptionRequired', language: 'zh', patch: { photoMode: 'none', result: 'abnormal', description: '' }, expected: `点检项「${SPECIAL_ITEM_NAME}」结果为异常，必须填写异常描述` },
+    { key: 'abnormalDescriptionRequired', language: 'th-TH', patch: { photoMode: 'none', result: 'abnormal', description: '' }, expected: `รายการตรวจสอบ「${SPECIAL_ITEM_NAME}」มีผลผิดปกติ ต้องระบุรายละเอียดความผิดปกติ` },
+  ] as const;
+
+  it.each(dynamicCases)('interpolates $key over real HTTP in $language', async ({ language, patch, expected }) => {
+    const item = taskItem(patch);
+    const taskId = insertTask(item);
+    const response = await withAuth(request(app.getHttpServer()).post(`/api/tasks/${taskId}/submit`), inspectorToken)
+      .set('Accept-Language', language)
+      .send({ items: [item] });
     expect(response.status).toBe(400);
-    expect(response.body.error.message).toContain('ต้องไม่ว่าง');
-    expect(response.body.error.fieldErrors).toEqual(expect.arrayContaining([
-      expect.objectContaining({ property: 'name', constraint: 'isNotEmpty' }),
-    ]));
+    expect(response.body.error).toMatchObject({ code: 'BAD_REQUEST', message: expected });
+    expect(response.body.error.message).not.toContain('{{');
+    expect(response.body.error.message).not.toContain('{name}');
   });
 
-  it('localizes role, not-found, conflict, query, and file errors', async () => {
-    const inspector = await token('inspector', 'Inspector123!');
-    const admin = await token('admin', 'Admin123!');
-    const forbidden = await request(app.getHttpServer()).post('/api/rooms').set('Accept-Language', 'th').set('Authorization', `Bearer ${inspector}`).send({});
-    const missing = await request(app.getHttpServer()).get('/api/templates/00000000-0000-4000-8000-999999999999').set('Accept-Language', 'th').set('Authorization', `Bearer ${admin}`);
-    const invalidQuery = await request(app.getHttpServer()).get('/api/tasks?status=nope').set('Accept-Language', 'th').set('Authorization', `Bearer ${inspector}`);
-    const missingFile = await request(app.getHttpServer()).get('/api/files/not-a-photo.txt').set('Accept-Language', 'th').set('Authorization', `Bearer ${inspector}`);
-    const conflict = await request(app.getHttpServer()).delete('/api/rooms/20000000-0000-4000-8000-000000000001').set('Accept-Language', 'th').set('Authorization', `Bearer ${admin}`);
-    expect(forbidden.status).toBe(403);
-    expect(forbidden.body.error.message).toContain('ไม่มีสิทธิ์');
-    expect(missing.status).toBe(404);
-    expect(missing.body.error.message).toBe('ไม่พบเทมเพลตการตรวจสอบ');
-    expect(invalidQuery.status).toBe(400);
-    expect(invalidQuery.body.error.message).toBe('ค่าตัวกรองสถานะงานไม่ถูกต้อง');
-    expect(missingFile.status).toBe(400);
-    expect(missingFile.body.error.message).toBe('รูปแบบที่อยู่รูปภาพไม่ถูกต้อง');
-    expect(conflict.status).toBe(409);
-    expect(conflict.body.error.message).toBe('ห้องเซิร์ฟเวอร์นี้ถูกใช้อ้างอิงในแผนการตรวจสอบ ไม่สามารถลบได้');
+  it.each([
+    {
+      action: 'dispatch',
+      status: 'processing' as const,
+      expected: 'สถานะใบแจ้งเหตุผิดปกติไม่ใช่รอดำเนินการ ไม่สามารถมอบหมายงานได้',
+      body: { handlerId: 'handler', handlerName: '处理人' },
+    },
+    {
+      action: 'handle',
+      status: 'open' as const,
+      expected: 'สถานะใบแจ้งเหตุผิดปกติไม่ใช่กำลังดำเนินการ ไม่สามารถส่งการแก้ไขได้',
+      body: { handleNote: '整改', handlePhotos: [] },
+    },
+    {
+      action: 'accept',
+      status: 'processing' as const,
+      expected: 'สถานะใบแจ้งเหตุผิดปกติไม่ใช่รอตรวจรับ ไม่สามารถตรวจรับได้',
+      body: { accepted: true },
+    },
+  ])('localizes Thai exception-state conflict for $action', async ({ action, status, expected, body }) => {
+    const id = insertException(status);
+    const response = await withAuth(request(app.getHttpServer()).post(`/api/exceptions/${id}/${action}`))
+      .set('Accept-Language', 'th-TH')
+      .send(body);
+    expect(response.status).toBe(409);
+    expect(response.body.error).toMatchObject({ code: 'CONFLICT', message: expected });
+  });
+
+  it('returns the localized business error for an empty plan roomIds patch', async () => {
+    const response = await withAuth(request(app.getHttpServer()).patch(`/api/plans/${SEED_PLAN_ID}`))
+      .set('Accept-Language', 'th')
+      .send({ roomIds: [] });
+    expect(response.status).toBe(400);
+    expect(response.body.error).toMatchObject({ code: 'BAD_REQUEST', message: 'ต้องเชื่อมโยงห้องเซิร์ฟเวอร์อย่างน้อยหนึ่งห้อง' });
+  });
+
+  it('localizes multipart upload with no file', async () => {
+    const response = await withAuth(request(app.getHttpServer()).post('/api/files')).set('Accept-Language', 'th');
+    expect(response.status).toBe(400);
+    expect(response.body.error).toMatchObject({ code: 'BAD_REQUEST', message: 'โปรดเลือกไฟล์ที่จะอัปโหลด' });
+  });
+
+  it('localizes multipart upload with a non-image file', async () => {
+    const response = await withAuth(request(app.getHttpServer()).post('/api/files'))
+      .set('Accept-Language', 'zh')
+      .attach('file', Buffer.from('plain text'), { filename: 'note.txt', contentType: 'text/plain' });
+    expect(response.status).toBe(400);
+    expect(response.body.error).toMatchObject({ code: 'BAD_REQUEST', message: '仅支持上传图片文件' });
+  });
+
+  it('localizes Multer LIMIT_FILE_SIZE for an image over 10 MB', async () => {
+    const response = await withAuth(request(app.getHttpServer()).post('/api/files'))
+      .set('Accept-Language', 'th')
+      .attach('file', Buffer.alloc(10 * 1024 * 1024 + 1), { filename: 'large.png', contentType: 'image/png' });
+    expect(response.status).toBe(400);
+    expect(response.body.error).toMatchObject({ code: 'BAD_REQUEST', message: 'ขนาดไฟล์เกินขีดจำกัด' });
+  });
+
+  it('localizes photos view and files download errors', async () => {
+    const photoView = await withAuth(request(app.getHttpServer()).get('/api/patrol/photos/view?url=invalid'), inspectorToken).set('Accept-Language', 'th');
+    const invalidPath = await withAuth(request(app.getHttpServer()).get('/api/files/not-a-photo.txt'), inspectorToken).set('Accept-Language', 'zh');
+    const missing = await withAuth(request(app.getHttpServer()).get(`/api/files/${MISSING_ID}.png`), inspectorToken).set('Accept-Language', 'th');
+    expect(photoView.body.error).toMatchObject({ code: 'BAD_REQUEST', message: 'รูปแบบที่อยู่รูปภาพไม่ถูกต้อง' });
+    expect(invalidPath.body.error).toMatchObject({ code: 'BAD_REQUEST', message: '照片地址格式不正确' });
+    expect(missing.body.error).toMatchObject({ code: 'BAD_REQUEST', message: 'ไม่พบรูปภาพ' });
+  });
+
+  it('uploads into the temporary data directory and downloads the protected file', async () => {
+    const upload = await withAuth(request(app.getHttpServer()).post('/api/files'), inspectorToken)
+      .attach('file', Buffer.from([0x89, 0x50, 0x4e, 0x47]), { filename: 'safe.png', contentType: 'image/png' });
+    expect(upload.status).toBe(201);
+    const name = String(upload.body.url).split('/').pop()!;
+    expect(existsSync(join(dataDir, 'uploads', name))).toBe(true);
+    const download = await withAuth(request(app.getHttpServer()).get(upload.body.url), inspectorToken);
+    expect(download.status).toBe(200);
+    expect(download.body).toEqual(Buffer.from([0x89, 0x50, 0x4e, 0x47]));
+  });
+
+  const baseRoom = { code: 'VAL-ROOM', name: '验证机房', nameTh: 'ห้องตรวจสอบ' };
+  const baseItem = {
+    code: 'VAL-ITEM', name: '验证项目', nameTh: 'รายการตรวจสอบ', category: '环境',
+    resultType: 'normal_abnormal', required: true, photoMode: 'none', photoCount: 0,
+    exceptionLevel: 'normal', sort: 1,
+  };
+  const basePlan = {
+    name: '验证计划', nameTh: 'แผนตรวจสอบ', roomIds: [SEED_ROOM_ID], templateId: SEED_TEMPLATE_ID,
+    cronExpression: '0 9 * * *', executorId: 'executor', executorName: '执行人', deadlineHours: 2,
+  };
+
+  const validationCases: Array<{
+    name: string;
+    property: string;
+    constraint: string;
+    numeric?: string;
+    call: () => Test;
+  }> = [
+    { name: 'isUuid', property: 'templateId', constraint: 'isUuid', call: () => withAuth(request(app.getHttpServer()).post('/api/plans')).send({ ...basePlan, templateId: 'not-a-uuid' }) },
+    { name: 'maxLength', property: 'name', constraint: 'maxLength', numeric: '100', call: () => withAuth(request(app.getHttpServer()).post('/api/rooms')).send({ ...baseRoom, name: 'x'.repeat(101) }) },
+    { name: 'arrayMinSize', property: 'roomIds', constraint: 'arrayMinSize', numeric: '1', call: () => withAuth(request(app.getHttpServer()).post('/api/plans')).send({ ...basePlan, roomIds: [] }) },
+    { name: 'isBoolean', property: 'enabled', constraint: 'isBoolean', call: () => withAuth(request(app.getHttpServer()).post('/api/rooms')).send({ ...baseRoom, enabled: 'yes' }) },
+    { name: 'isInt', property: 'photoCount', constraint: 'isInt', call: () => withAuth(request(app.getHttpServer()).post('/api/items')).send({ ...baseItem, photoCount: 'zero' }) },
+    { name: 'isIn', property: 'resultType', constraint: 'isIn', call: () => withAuth(request(app.getHttpServer()).post('/api/items')).send({ ...baseItem, resultType: 'unsupported' }) },
+    { name: 'isArray', property: 'itemIds', constraint: 'isArray', call: () => withAuth(request(app.getHttpServer()).post('/api/templates')).send({ name: '模板', nameTh: 'เทมเพลต', itemIds: 'not-an-array' }) },
+    {
+      name: 'nested', property: 'items.0.name', constraint: 'isString', call: () => {
+        const item = taskItem();
+        const taskId = insertTask(item);
+        return withAuth(request(app.getHttpServer()).post(`/api/tasks/${taskId}/submit`), inspectorToken).send({ items: [{ ...item, name: 123 }] });
+      },
+    },
+  ];
+
+  it.each(validationCases)('returns structured localized $name validation errors', async ({ property, constraint, numeric, call }) => {
+    const response = await call().set('Accept-Language', 'th-TH');
+    expect(response.status).toBe(400);
+    const fieldError = response.body.error.fieldErrors?.find((entry: { property: string; constraint: string }) => entry.property === property && entry.constraint === constraint);
+    expect(fieldError).toEqual(expect.objectContaining({ property, constraint, message: expect.any(String) }));
+    expect(fieldError.message).not.toContain('undefined');
+    expect(fieldError.message).not.toMatch(/\{\{?|\}\}?/u);
+    if (numeric) expect(fieldError.message).toContain(numeric);
+  });
+
+  const fixedCases: Array<{
+    area: string;
+    status: number;
+    code: string;
+    zh: string;
+    th: string;
+    call: () => Test;
+  }> = [
+    { area: 'auth', status: 401, code: 'UNAUTHORIZED', zh: '用户名或密码错误', th: 'ชื่อผู้ใช้หรือรหัสผ่านไม่ถูกต้อง', call: () => request(app.getHttpServer()).post('/api/auth/login').send({ username: 'bad', password: 'bad' }) },
+    { area: 'roles', status: 403, code: 'FORBIDDEN', zh: '无操作权限，请联系管理员分配角色', th: 'ไม่มีสิทธิ์ดำเนินการ โปรดติดต่อผู้ดูแลระบบเพื่อกำหนดบทบาท', call: () => withAuth(request(app.getHttpServer()).post('/api/rooms'), inspectorToken).send(baseRoom) },
+    { area: 'rooms', status: 404, code: 'NOT_FOUND', zh: '机房不存在', th: 'ไม่พบห้องเซิร์ฟเวอร์', call: () => withAuth(request(app.getHttpServer()).patch(`/api/rooms/${MISSING_ID}`)).send({ code: 'missing' }) },
+    { area: 'items', status: 404, code: 'NOT_FOUND', zh: '点检项目不存在', th: 'ไม่พบรายการตรวจสอบ', call: () => withAuth(request(app.getHttpServer()).patch(`/api/items/${MISSING_ID}`)).send({ code: 'missing' }) },
+    { area: 'templates', status: 404, code: 'NOT_FOUND', zh: '点检模板不存在', th: 'ไม่พบเทมเพลตการตรวจสอบ', call: () => withAuth(request(app.getHttpServer()).get(`/api/templates/${MISSING_ID}`)) },
+    { area: 'plans', status: 404, code: 'NOT_FOUND', zh: '巡检计划不存在', th: 'ไม่พบแผนการตรวจสอบ', call: () => withAuth(request(app.getHttpServer()).patch(`/api/plans/${MISSING_ID}`)).send({ name: 'missing' }) },
+    { area: 'tasks', status: 404, code: 'NOT_FOUND', zh: '任务不存在', th: 'ไม่พบงาน', call: () => withAuth(request(app.getHttpServer()).get(`/api/tasks/${MISSING_ID}`), inspectorToken) },
+    { area: 'exceptions', status: 404, code: 'NOT_FOUND', zh: '异常单不存在', th: 'ไม่พบใบแจ้งเหตุผิดปกติ', call: () => withAuth(request(app.getHttpServer()).get(`/api/exceptions/${MISSING_ID}`), inspectorToken) },
+  ];
+
+  it.each(fixedCases.flatMap((testCase) => [
+    { ...testCase, language: 'zh', expected: testCase.zh },
+    { ...testCase, language: 'th-TH', expected: testCase.th },
+  ]))('returns the stable $area error in $language', async ({ status, code, language, expected, call }) => {
+    const response = await call().set('Accept-Language', language);
+    expect(response.status).toBe(status);
+    expect(response.body.error).toMatchObject({ code, message: expected });
   });
 });

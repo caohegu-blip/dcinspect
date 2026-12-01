@@ -1,8 +1,8 @@
 import {
-  BadRequestException,
+  HttpStatus,
   Injectable,
-  NotFoundException,
 } from '@nestjs/common';
+import { LocalizedHttpException } from '@server/common/interfaces/localized-exception';
 import { Inject } from '@nestjs/common';
 import { desc, eq } from 'drizzle-orm';
 import {
@@ -49,7 +49,7 @@ export class CheckTemplatesService {
       .select()
       .from(checkTemplates)
       .where(eq(checkTemplates.id, id));
-    if (rows.length === 0) throw new NotFoundException('点检模板不存在');
+    if (rows.length === 0) throw new LocalizedHttpException('errors.templateNotFound', {}, HttpStatus.NOT_FOUND);
     return this.toTemplate(rows[0]);
   }
 
@@ -82,7 +82,7 @@ export class CheckTemplatesService {
     if (dto.itemIds !== undefined) patch.itemIds = dto.itemIds;
     if (dto.enabled !== undefined) patch.enabled = dto.enabled;
     if (Object.keys(patch).length === 0) {
-      throw new BadRequestException('未提供可更新字段');
+      throw new LocalizedHttpException('errors.noUpdateFields', {}, HttpStatus.BAD_REQUEST);
     }
     patch.updatedAt = new Date().toISOString();
     patch.updatedBy = userId;
@@ -91,7 +91,7 @@ export class CheckTemplatesService {
       .set(patch)
       .where(eq(checkTemplates.id, id))
       .returning();
-    if (rows.length === 0) throw new NotFoundException('点检模板不存在');
+    if (rows.length === 0) throw new LocalizedHttpException('errors.templateNotFound', {}, HttpStatus.NOT_FOUND);
     return this.toTemplate(rows[0]);
   }
 
@@ -100,6 +100,6 @@ export class CheckTemplatesService {
       .delete(checkTemplates)
       .where(eq(checkTemplates.id, id))
       .returning({ id: checkTemplates.id });
-    if (rows.length === 0) throw new NotFoundException('点检模板不存在');
+    if (rows.length === 0) throw new LocalizedHttpException('errors.templateNotFound', {}, HttpStatus.NOT_FOUND);
   }
 }

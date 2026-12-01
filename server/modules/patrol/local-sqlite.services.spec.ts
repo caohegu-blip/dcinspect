@@ -3,7 +3,7 @@ import Database from 'better-sqlite3';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { unlinkSync } from 'node:fs';
-import { ConflictException, ValidationPipe } from '@nestjs/common';
+import { HttpStatus, ValidationPipe } from '@nestjs/common';
 import { describe, expect, it } from 'vitest';
 import { eq } from 'drizzle-orm';
 import { createLocalDatabase } from '@server/database/database';
@@ -128,7 +128,10 @@ describe('local SQLite patrol services', () => {
     }).run();
 
     await expect(new RoomsService(database.db).remove(roomId))
-      .rejects.toBeInstanceOf(ConflictException);
+      .rejects.toMatchObject({
+        translationKey: 'errors.roomReferenced',
+        status: HttpStatus.CONFLICT,
+      });
     expect(database.db.select().from(rooms).all()).toHaveLength(1);
 
     database.close();
@@ -246,8 +249,10 @@ describe('local SQLite patrol services', () => {
     const taskId = randomUUID();
     database.db.insert(checkTasks).values({ id: taskId, taskNo: 'T-IDS', planId: null, roomId: null, frequency: 'cron', periodKey: `period:${taskId}`, executorId: 'executor', plannedDate: '2026-12-01', deadline: now, status: 'pending', items: [item], createdAt: now, updatedAt: now }).run();
     const service = new CheckTasksService(database.db);
-    await expect((service.submit as any)(taskId, 'u', '用户', null, { items: [{ ...item, itemId: 'extra', result: 'normal' }] })).rejects.toThrow('点检项');
-    await expect((service.submit as any)(taskId, 'u', '用户', null, { items: [] })).rejects.toThrow('点检项');
+    await expect((service.submit as any)(taskId, 'u', '用户', null, { items: [{ ...item, itemId: 'extra', result: 'normal' }] }))
+      .rejects.toMatchObject({ translationKey: 'errors.snapshotMismatch', status: HttpStatus.BAD_REQUEST });
+    await expect((service.submit as any)(taskId, 'u', '用户', null, { items: [] }))
+      .rejects.toMatchObject({ translationKey: 'errors.snapshotMismatch', status: HttpStatus.BAD_REQUEST });
     database.close();
   });
 

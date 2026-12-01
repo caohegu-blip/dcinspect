@@ -1,8 +1,8 @@
 import {
-  BadRequestException,
+  HttpStatus,
   Injectable,
-  NotFoundException,
 } from '@nestjs/common';
+import { LocalizedHttpException } from '@server/common/interfaces/localized-exception';
 import { Inject } from '@nestjs/common';
 import { asc, eq } from 'drizzle-orm';
 import {
@@ -113,7 +113,7 @@ export class CheckItemsService {
     if (dto.sort !== undefined) patch.sort = dto.sort;
     if (dto.enabled !== undefined) patch.enabled = dto.enabled;
     if (Object.keys(patch).length === 0) {
-      throw new BadRequestException('未提供可更新字段');
+      throw new LocalizedHttpException('errors.noUpdateFields', {}, HttpStatus.BAD_REQUEST);
     }
     patch.updatedAt = new Date().toISOString();
     patch.updatedBy = userId;
@@ -122,7 +122,7 @@ export class CheckItemsService {
       .set(patch)
       .where(eq(checkItems.id, id))
       .returning();
-    if (rows.length === 0) throw new NotFoundException('点检项目不存在');
+    if (rows.length === 0) throw new LocalizedHttpException('errors.itemNotFound', {}, HttpStatus.NOT_FOUND);
     return this.toDef(rows[0]);
   }
 
@@ -131,6 +131,6 @@ export class CheckItemsService {
       .delete(checkItems)
       .where(eq(checkItems.id, id))
       .returning({ id: checkItems.id });
-    if (rows.length === 0) throw new NotFoundException('点检项目不存在');
+    if (rows.length === 0) throw new LocalizedHttpException('errors.itemNotFound', {}, HttpStatus.NOT_FOUND);
   }
 }

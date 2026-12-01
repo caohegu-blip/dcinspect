@@ -1,9 +1,9 @@
 import {
-  BadRequestException,
+  HttpStatus,
   Inject,
   Injectable,
-  NotFoundException,
 } from '@nestjs/common';
+import { LocalizedHttpException } from '@server/common/interfaces/localized-exception';
 import { desc, eq, inArray } from 'drizzle-orm';
 import {
   LOCAL_DATABASE,
@@ -32,9 +32,7 @@ export class CheckPlansService {
 
   private validateCron(expression: string): void {
     if (!isValidCronExpression(expression)) {
-      throw new BadRequestException(
-        'Cron 表达式不合法，需为五段式「分 时 日 月 周」，如 0 9 * * *',
-      );
+      throw new LocalizedHttpException('errors.invalidCron', {}, HttpStatus.BAD_REQUEST);
     }
   }
 
@@ -150,7 +148,7 @@ export class CheckPlansService {
     if (dto.nameTh !== undefined) patch.nameTh = dto.nameTh;
     if (dto.roomIds !== undefined) {
       if (dto.roomIds.length === 0) {
-        throw new BadRequestException('至少关联一个机房');
+        throw new LocalizedHttpException('errors.roomsRequired', {}, HttpStatus.BAD_REQUEST);
       }
       patch.roomIds = dto.roomIds;
     }
@@ -169,7 +167,7 @@ export class CheckPlansService {
     }
     if (dto.enabled !== undefined) patch.enabled = dto.enabled;
     if (Object.keys(patch).length === 0) {
-      throw new BadRequestException('未提供可更新字段');
+      throw new LocalizedHttpException('errors.noUpdateFields', {}, HttpStatus.BAD_REQUEST);
     }
     patch.updatedAt = new Date().toISOString();
     patch.updatedBy = userId;
@@ -178,7 +176,7 @@ export class CheckPlansService {
       .set(patch)
       .where(eq(checkPlans.id, id))
       .returning();
-    if (rows.length === 0) throw new NotFoundException('巡检计划不存在');
+    if (rows.length === 0) throw new LocalizedHttpException('errors.planNotFound', {}, HttpStatus.NOT_FOUND);
     return this.buildPlan(rows[0]);
   }
 
@@ -187,6 +185,6 @@ export class CheckPlansService {
       .delete(checkPlans)
       .where(eq(checkPlans.id, id))
       .returning({ id: checkPlans.id });
-    if (rows.length === 0) throw new NotFoundException('巡检计划不存在');
+    if (rows.length === 0) throw new LocalizedHttpException('errors.planNotFound', {}, HttpStatus.NOT_FOUND);
   }
 }

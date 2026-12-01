@@ -1,9 +1,8 @@
 import {
-  BadRequestException,
-  ConflictException,
+  HttpStatus,
   Injectable,
-  NotFoundException,
 } from '@nestjs/common';
+import { LocalizedHttpException } from '@server/common/interfaces/localized-exception';
 import { Inject } from '@nestjs/common';
 import { desc, eq } from 'drizzle-orm';
 import {
@@ -89,7 +88,7 @@ export class RoomsService {
     if (dto.ownerNameTh !== undefined) patch.ownerNameTh = dto.ownerNameTh;
     if (dto.enabled !== undefined) patch.enabled = dto.enabled;
     if (Object.keys(patch).length === 0) {
-      throw new BadRequestException('未提供可更新字段');
+      throw new LocalizedHttpException('errors.noUpdateFields', {}, HttpStatus.BAD_REQUEST);
     }
     patch.updatedAt = new Date().toISOString();
     patch.updatedBy = userId;
@@ -98,7 +97,7 @@ export class RoomsService {
       .set(patch)
       .where(eq(rooms.id, id))
       .returning();
-    if (rows.length === 0) throw new NotFoundException('机房不存在');
+    if (rows.length === 0) throw new LocalizedHttpException('errors.roomNotFound', {}, HttpStatus.NOT_FOUND);
     return this.toRoom(rows[0]);
   }
 
@@ -108,12 +107,12 @@ export class RoomsService {
       .from(checkPlans))
       .some((plan) => plan.roomIds.includes(id));
     if (referenced) {
-      throw new ConflictException('该机房已被巡检计划引用，无法删除');
+      throw new LocalizedHttpException('errors.roomReferenced', {}, HttpStatus.CONFLICT);
     }
     const rows = await this.db
       .delete(rooms)
       .where(eq(rooms.id, id))
       .returning({ id: rooms.id });
-    if (rows.length === 0) throw new NotFoundException('机房不存在');
+    if (rows.length === 0) throw new LocalizedHttpException('errors.roomNotFound', {}, HttpStatus.NOT_FOUND);
   }
 }

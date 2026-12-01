@@ -1,9 +1,7 @@
 import {
-  BadRequestException,
-  ConflictException,
+  HttpStatus,
   Inject,
   Injectable,
-  NotFoundException,
 } from '@nestjs/common';
 import { and, desc, eq } from 'drizzle-orm';
 import { LocalizedHttpException } from '@server/common/interfaces/localized-exception';
@@ -74,7 +72,7 @@ export class ExceptionOrdersService {
       status !== 'checking' &&
       status !== 'closed'
     ) {
-      throw new BadRequestException('无效的异常单状态筛选值');
+      throw new LocalizedHttpException('errors.invalidExceptionStatus', {}, HttpStatus.BAD_REQUEST);
     }
     const rows: ExceptionRow[] = status
       ? await this.db
@@ -94,21 +92,21 @@ export class ExceptionOrdersService {
       .select()
       .from(exceptionOrders)
       .where(eq(exceptionOrders.id, id));
-    if (rows.length === 0) throw new NotFoundException('异常单不存在');
+    if (rows.length === 0) throw new LocalizedHttpException('errors.exceptionNotFound', {}, HttpStatus.NOT_FOUND);
     return this.toOrder(rows[0]);
   }
 
   private async requireStatus(
     id: string,
     expected: string,
-    key: string,
+    error: LocalizedHttpException,
   ): Promise<void> {
     const rows: { status: string }[] = await this.db
       .select({ status: exceptionOrders.status })
       .from(exceptionOrders)
       .where(eq(exceptionOrders.id, id));
-    if (rows.length === 0) throw new NotFoundException('异常单不存在');
-    if (rows[0].status !== expected) throw new LocalizedHttpException(key, {}, 409);
+    if (rows.length === 0) throw new LocalizedHttpException('errors.exceptionNotFound', {}, HttpStatus.NOT_FOUND);
+    if (rows[0].status !== expected) throw error;
   }
 
   async dispatch(
@@ -117,7 +115,11 @@ export class ExceptionOrdersService {
     userName: string,
     dto: DispatchExceptionRequest,
   ): Promise<ExceptionOrder> {
-    await this.requireStatus(id, 'open', 'errors.exceptionNotOpen');
+    await this.requireStatus(
+      id,
+      'open',
+      new LocalizedHttpException('errors.exceptionNotOpen', {}, HttpStatus.CONFLICT),
+    );
     const updated = await this.db
       .update(exceptionOrders)
       .set({
@@ -133,7 +135,7 @@ export class ExceptionOrdersService {
       )
       .returning({ id: exceptionOrders.id });
     if (updated.length === 0) {
-      throw new ConflictException('异常单状态已变更');
+      throw new LocalizedHttpException('errors.exceptionStateChanged', {}, HttpStatus.CONFLICT);
     }
     return this.getById(id);
   }
@@ -146,7 +148,7 @@ export class ExceptionOrdersService {
     await this.requireStatus(
       id,
       'processing',
-      'errors.exceptionNotProcessing',
+      new LocalizedHttpException('errors.exceptionNotProcessing', {}, HttpStatus.CONFLICT),
     );
     const updated = await this.db
       .update(exceptionOrders)
@@ -165,7 +167,7 @@ export class ExceptionOrdersService {
       )
       .returning({ id: exceptionOrders.id });
     if (updated.length === 0) {
-      throw new ConflictException('异常单状态已变更');
+      throw new LocalizedHttpException('errors.exceptionStateChanged', {}, HttpStatus.CONFLICT);
     }
     return this.getById(id);
   }
@@ -180,7 +182,7 @@ export class ExceptionOrdersService {
     await this.requireStatus(
       id,
       'checking',
-      'errors.exceptionNotChecking',
+      new LocalizedHttpException('errors.exceptionNotChecking', {}, HttpStatus.CONFLICT),
     );
     const patch: Partial<typeof exceptionOrders.$inferInsert> = {
       status: dto.accepted ? 'closed' : 'processing',
@@ -205,7 +207,7 @@ export class ExceptionOrdersService {
       )
       .returning({ id: exceptionOrders.id });
     if (updated.length === 0) {
-      throw new ConflictException('异常单状态已变更');
+      throw new LocalizedHttpException('errors.exceptionStateChanged', {}, HttpStatus.CONFLICT);
     }
     return this.getById(id);
   }

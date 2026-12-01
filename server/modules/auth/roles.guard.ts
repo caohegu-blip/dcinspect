@@ -1,9 +1,10 @@
 import {
   CanActivate,
   ExecutionContext,
-  ForbiddenException,
+  HttpStatus,
   Injectable,
 } from '@nestjs/common';
+import { LocalizedHttpException } from '../../common/interfaces/localized-exception';
 import { Reflector } from '@nestjs/core';
 import type { LocalRole } from './auth.service';
 import { ROLES_KEY } from './auth.decorators';
@@ -25,6 +26,6 @@ export class LocalRolesGuard implements CanActivate {
     if (request.userContext?.role && allowedRoles.includes(request.userContext.role)) {
       return true;
     }
-    throw new ForbiddenException('无操作权限，请联系管理员分配角色');
+    throw new LocalizedHttpException('errors.forbidden', {}, HttpStatus.FORBIDDEN);
   }
 }

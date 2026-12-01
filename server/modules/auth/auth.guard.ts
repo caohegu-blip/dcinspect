@@ -1,9 +1,10 @@
 import {
   CanActivate,
   ExecutionContext,
+  HttpStatus,
   Injectable,
-  UnauthorizedException,
 } from '@nestjs/common';
+import { LocalizedHttpException } from '../../common/interfaces/localized-exception';
 import { JwtService } from '@nestjs/jwt';
 import { Reflector } from '@nestjs/core';
 import { AuthService, type LocalUser } from './auth.service';
@@ -33,19 +34,19 @@ export class LocalAuthGuard implements CanActivate {
     const value = request.headers.authorization;
     const authorization = Array.isArray(value) ? value[0] : value;
     if (!authorization?.startsWith('Bearer ')) {
-      throw new UnauthorizedException('请先登录');
+      throw new LocalizedHttpException('errors.authMissing', {}, HttpStatus.UNAUTHORIZED);
     }
 
     try {
       const payload = await this.jwtService.verifyAsync<{ sub?: string }>(
         authorization.slice('Bearer '.length),
       );
-      if (!payload.sub) throw new UnauthorizedException('登录状态无效');
+      if (!payload.sub) throw new LocalizedHttpException('errors.authInvalid', {}, HttpStatus.UNAUTHORIZED);
       request.userContext = await this.authService.getCurrentUser(payload.sub);
       return true;
     } catch (error) {
-      if (error instanceof UnauthorizedException) throw error;
-      throw new UnauthorizedException('登录状态已过期，请重新登录');
+      if (error instanceof LocalizedHttpException) throw error;
+      throw new LocalizedHttpException('errors.authExpired', {}, HttpStatus.UNAUTHORIZED);
     }
   }
 }

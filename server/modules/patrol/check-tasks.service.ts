@@ -1,10 +1,8 @@
 import {
-  BadRequestException,
-  ConflictException,
+  HttpStatus,
   Inject,
   Injectable,
   Logger,
-  NotFoundException,
 } from '@nestjs/common';
 import { and, asc, count, desc, eq, gte, inArray, lt } from 'drizzle-orm';
 import { LocalizedHttpException } from '@server/common/interfaces/localized-exception';
@@ -89,12 +87,12 @@ export class CheckTasksService {
         query.status !== 'completed' &&
         query.status !== 'overdue'
       ) {
-        throw new BadRequestException('无效的任务状态筛选值');
+        throw new LocalizedHttpException('errors.invalidTaskStatus', {}, HttpStatus.BAD_REQUEST);
       }
       taskStatus = query.status;
     }
     if (query.roomId !== undefined && !UUID_RE.test(query.roomId)) {
-      throw new BadRequestException('无效的机房筛选值');
+      throw new LocalizedHttpException('errors.invalidRoomFilter', {}, HttpStatus.BAD_REQUEST);
     }
 
     const conditions: SQL[] = [];
@@ -106,7 +104,7 @@ export class CheckTasksService {
     }
     if (query.submittedFrom !== undefined) {
       if (!DATE_RE.test(query.submittedFrom)) {
-        throw new BadRequestException('提交时间起始日期格式应为 YYYY-MM-DD');
+        throw new LocalizedHttpException('errors.invalidStartDate', {}, HttpStatus.BAD_REQUEST);
       }
       conditions.push(
         gte(checkTasks.submittedAt, bangkokDayStart(query.submittedFrom)),
@@ -114,7 +112,7 @@ export class CheckTasksService {
     }
     if (query.submittedTo !== undefined) {
       if (!DATE_RE.test(query.submittedTo)) {
-        throw new BadRequestException('提交时间结束日期格式应为 YYYY-MM-DD');
+        throw new LocalizedHttpException('errors.invalidEndDate', {}, HttpStatus.BAD_REQUEST);
       }
       conditions.push(
         lt(
@@ -155,7 +153,7 @@ export class CheckTasksService {
       .select()
       .from(checkTasks)
       .where(eq(checkTasks.id, id));
-    if (rows.length === 0) throw new NotFoundException('任务不存在');
+    if (rows.length === 0) throw new LocalizedHttpException('errors.taskNotFound', {}, HttpStatus.NOT_FOUND);
     return this.toTask(rows[0]);
   }
 
@@ -168,13 +166,13 @@ export class CheckTasksService {
       .select()
       .from(checkPlans)
       .where(eq(checkPlans.id, planId));
-    if (planRows.length === 0) throw new NotFoundException('巡检计划不存在');
+    if (planRows.length === 0) throw new LocalizedHttpException('errors.planNotFound', {}, HttpStatus.NOT_FOUND);
     const plan = planRows[0];
     const roomIds = (plan.roomIds as string[]).filter(
       (id: string) => typeof id === 'string' && id.length > 0,
     );
     if (roomIds.length === 0) {
-      throw new BadRequestException('计划未关联机房，无法生成任务');
+      throw new LocalizedHttpException('errors.noRooms', {}, HttpStatus.BAD_REQUEST);
     }
 
     const fire = (fireTime ?? bangkokNow()).second(0).millisecond(0);
@@ -329,10 +327,10 @@ export class CheckTasksService {
       .select()
       .from(checkTasks)
       .where(eq(checkTasks.id, id));
-    if (rows.length === 0) throw new NotFoundException('任务不存在');
+    if (rows.length === 0) throw new LocalizedHttpException('errors.taskNotFound', {}, HttpStatus.NOT_FOUND);
     const task = rows[0];
     if (task.status === 'completed') {
-      throw new ConflictException('任务已提交');
+      throw new LocalizedHttpException('errors.taskSubmitted', {}, HttpStatus.CONFLICT);
     }
     const taskItems = task.items as TaskCheckItem[];
     if (
@@ -340,7 +338,7 @@ export class CheckTasksService {
       new Set(dto.items.map((item) => item.itemId)).size !== taskItems.length ||
       dto.items.some((item) => !taskItems.some((snapshot) => snapshot.itemId === item.itemId))
     ) {
-      throw new BadRequestException('提交的点检项与任务快照不一致');
+      throw new LocalizedHttpException('errors.snapshotMismatch', {}, HttpStatus.BAD_REQUEST);
     }
     const mergedItems = taskItems.map((snapshot) => {
       const submitted = dto.items.find((item) => item.itemId === snapshot.itemId)!;
@@ -379,7 +377,7 @@ export class CheckTasksService {
         .returning({ id: checkTasks.id })
         .all();
       if (updated.length === 0) {
-        throw new ConflictException('任务已提交');
+        throw new LocalizedHttpException('errors.taskSubmitted', {}, HttpStatus.CONFLICT);
       }
       for (const item of abnormalItems) {
         tx.insert(exceptionOrders).values({
@@ -407,14 +405,14 @@ export class CheckTasksService {
     for (const item of items) {
       if (item.photoMode === 'required') {
         if (!item.result) {
-          throw new LocalizedHttpException('errors.resultRequired', { name: item.name }, 400);
+          throw new LocalizedHttpException('errors.resultRequired', { name: item.name }, HttpStatus.BAD_REQUEST);
         }
         if (!Array.isArray(item.photos) || item.photos.length === 0) {
-          throw new LocalizedHttpException('errors.photoRequired', { name: item.name }, 400);
+          throw new LocalizedHttpException('errors.photoRequired', { name: item.name }, HttpStatus.BAD_REQUEST);
         }
       }
       if (item.result === 'abnormal' && !item.description) {
-        throw new LocalizedHttpException('errors.abnormalDescriptionRequired', { name: item.name }, 400);
+        throw new LocalizedHttpException('errors.abnormalDescriptionRequired', { name: item.name }, HttpStatus.BAD_REQUEST);
       }
     }
   }
