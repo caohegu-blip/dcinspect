@@ -18,6 +18,7 @@ export interface LocalUser {
   id: string;
   username: string;
   name: string;
+  nameTh?: string | null;
   employeeId: string;
   role: LocalRole;
 }
@@ -51,6 +52,7 @@ export class AuthService implements OnModuleInit {
       username: input.username,
       passwordHash: await hash(input.password, 12),
       name: input.name,
+      nameTh: input.nameTh ?? null,
       employeeId: input.employeeId,
       role: input.role,
       enabled: true,
@@ -65,6 +67,7 @@ export class AuthService implements OnModuleInit {
         username: 'admin',
         password: 'Admin123!',
         name: '本地管理员',
+        nameTh: 'ผู้ดูแลระบบท้องถิ่น',
         employeeId: 'LOCAL-ADMIN',
         role: 'admin',
       },
@@ -73,19 +76,26 @@ export class AuthService implements OnModuleInit {
         username: 'inspector',
         password: 'Inspector123!',
         name: '本地巡检员',
+        nameTh: 'ผู้ตรวจสอบท้องถิ่น',
         employeeId: 'LOCAL-INSPECTOR',
         role: 'inspector',
       },
     ];
     for (const user of defaults) {
-      const existing = this.db.select({ id: users.id }).from(users).where(eq(users.username, user.username)).get();
+      const existing = this.db.select({ id: users.id, nameTh: users.nameTh }).from(users).where(eq(users.username, user.username)).get();
       if (!existing) await this.createUser(user);
+      else if (!existing.nameTh) this.db.update(users).set({ nameTh: user.nameTh ?? null }).where(eq(users.id, existing.id)).run();
     }
     this.seedPatrolData();
   }
 
   private seedPatrolData(): void {
-    if (this.db.select({ id: checkItems.id }).from(checkItems).limit(1).get()) return;
+    const existing = this.db.select({ id: checkItems.id }).from(checkItems).limit(1).get();
+    if (existing) {
+      const names = ['อุณหภูมิและความชื้นห้องเซิร์ฟเวอร์', 'สถานะการทำงานของเครื่องปรับอากาศ', 'ระบบตรวจจับน้ำรั่ว', 'สถานะการทำงานของ UPS', 'สถานะตู้จ่ายไฟฟ้า', 'สถานะแบตเตอรี่', 'ระบบควบคุมการเข้าออก', 'กล้องวงจรปิด', 'อุปกรณ์ดับเพลิง', 'สถานะสวิตช์หลัก', 'ไฟแสดงสถานะลิงก์', 'การจัดสายภายในตู้แร็ก', 'สถานะเซิร์ฟเวอร์', 'สถานะอุปกรณ์จัดเก็บข้อมูล', 'ล็อกประตูตู้แร็ก', 'ความครบถ้วนของบันทึกตรวจสอบ', 'การจัดการแจ้งเตือน', 'ความสะอาดและสิ่งกีดขวาง', 'ระบบต่อลงดินและป้องกันไฟฟ้าสถิต', 'ไฟฉุกเฉิน'];
+      this.db.select().from(checkItems).all().filter((item) => item.id.startsWith('10000000-0000-4000-8000-')).slice(0, names.length).forEach((item, index) => { if (!item.nameTh) this.db.update(checkItems).set({ nameTh: names[index] }).where(eq(checkItems.id, item.id)).run(); });
+      return;
+    }
     const now = new Date().toISOString();
     const definitions = [
       ['ENV-01', '机房温湿度', '环境', '温度 18–27℃，湿度 40–60%', '观察仪表'],
@@ -110,15 +120,17 @@ export class AuthService implements OnModuleInit {
       ['SAFE-02', '应急照明', '安全', '应急照明正常', '现场测试'],
     ];
     const itemIds = definitions.map((_, index) => `10000000-0000-4000-8000-${String(index + 1).padStart(12, '0')}`);
+    const thaiNames = ['อุณหภูมิและความชื้นห้องเซิร์ฟเวอร์', 'สถานะการทำงานของเครื่องปรับอากาศ', 'ระบบตรวจจับน้ำรั่ว', 'สถานะการทำงานของ UPS', 'สถานะตู้จ่ายไฟฟ้า', 'สถานะแบตเตอรี่', 'ระบบควบคุมการเข้าออก', 'กล้องวงจรปิด', 'อุปกรณ์ดับเพลิง', 'สถานะสวิตช์หลัก', 'ไฟแสดงสถานะลิงก์', 'การจัดสายภายในตู้แร็ก', 'สถานะเซิร์ฟเวอร์', 'สถานะอุปกรณ์จัดเก็บข้อมูล', 'ล็อกประตูตู้แร็ก', 'ความครบถ้วนของบันทึกตรวจสอบ', 'การจัดการแจ้งเตือน', 'ความสะอาดและสิ่งกีดขวาง', 'ระบบต่อลงดินและป้องกันไฟฟ้าสถิต', 'ไฟฉุกเฉิน'];
+    const thaiCategories: Record<string, string> = { '环境': 'สภาพแวดล้อม', '供配电': 'ระบบจ่ายไฟ', '安防': 'ความปลอดภัย', '网络': 'เครือข่าย', '服务器': 'เซิร์ฟเวอร์', '运维': 'ปฏิบัติการ', '安全': 'ความปลอดภัย' };
     this.db.insert(checkItems).values(definitions.map(([code, name, category, standard, method], index) => ({
-      id: itemIds[index], code, name, category, standard, method, resultType: 'normal_abnormal', required: true,
+      id: itemIds[index], code, name, nameTh: thaiNames[index], category, categoryTh: thaiCategories[category], standard, standardTh: 'ตรวจสอบตามมาตรฐานที่กำหนด', method, methodTh: 'ตรวจสอบหน้างาน', resultType: 'normal_abnormal', required: true,
       photoMode: index === 0 ? 'required' : 'none', photoCount: 1, exceptionLevel: index < 3 ? 'important' : 'normal', sort: index + 1, enabled: true, createdAt: now, updatedAt: now,
     }))).run();
     const roomId = '20000000-0000-4000-8000-000000000001';
     const templateId = '30000000-0000-4000-8000-000000000001';
-    this.db.insert(rooms).values({ id: roomId, code: 'TH-DC-01', name: '泰国主机房', address: '泰国曼谷', enabled: true, createdAt: now, updatedAt: now }).run();
-    this.db.insert(checkTemplates).values({ id: templateId, name: '标准机房日常巡检', description: '本地初始化模板', itemIds, enabled: true, createdAt: now, updatedAt: now }).run();
-    this.db.insert(checkPlans).values({ id: '40000000-0000-4000-8000-000000000001', name: '每日机房巡检', templateId, executorId: '00000000-0000-4000-8000-000000000002', executorName: '本地巡检员', deadlineHours: 2, enabled: true, roomIds: [roomId], cronExpression: '0 9 * * *', createdAt: now, updatedAt: now }).run();
+    this.db.insert(rooms).values({ id: roomId, code: 'TH-DC-01', name: '泰国主机房', nameTh: 'ห้องเซิร์ฟเวอร์หลักประเทศไทย', address: '泰国曼谷', addressTh: 'กรุงเทพมหานคร ประเทศไทย', enabled: true, createdAt: now, updatedAt: now }).run();
+    this.db.insert(checkTemplates).values({ id: templateId, name: '标准机房日常巡检', nameTh: 'แบบตรวจสอบห้องเซิร์ฟเวอร์ประจำวันมาตรฐาน', description: '本地初始化模板', descriptionTh: 'เทมเพลตเริ่มต้นสำหรับการตรวจสอบประจำวัน', itemIds, enabled: true, createdAt: now, updatedAt: now }).run();
+    this.db.insert(checkPlans).values({ id: '40000000-0000-4000-8000-000000000001', name: '每日机房巡检', nameTh: 'การตรวจสอบห้องเซิร์ฟเวอร์ประจำวัน', templateId, executorId: '00000000-0000-4000-8000-000000000002', executorName: '本地巡检员', executorNameTh: 'ผู้ตรวจสอบท้องถิ่น', deadlineHours: 2, enabled: true, roomIds: [roomId], cronExpression: '0 9 * * *', createdAt: now, updatedAt: now }).run();
   }
 
   async login(username: string, password: string): Promise<LoginResult> {
@@ -154,11 +166,12 @@ export class AuthService implements OnModuleInit {
     return this.db.select().from(users).where(eq(users.enabled, true)).all().map((user) => this.toLocalUser(user));
   }
 
-  private toLocalUser(user: Pick<typeof users.$inferSelect, 'id' | 'username' | 'name' | 'employeeId' | 'role'>): LocalUser {
+  private toLocalUser(user: Omit<Pick<typeof users.$inferSelect, 'id' | 'username' | 'name' | 'nameTh' | 'employeeId' | 'role'>, 'nameTh'> & { nameTh?: string | null }): LocalUser {
     return {
       id: user.id,
       username: user.username,
       name: user.name,
+      nameTh: user.nameTh,
       employeeId: user.employeeId,
       role: user.role as LocalRole,
     };

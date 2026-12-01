@@ -117,4 +117,19 @@ describe('local SQLite patrol services', () => {
 
     database.close();
   });
+
+  it('persists and reads Thai master-data fields', async () => {
+    const database = createLocalDatabase(':memory:');
+    const room = await new RoomsService(database.db).create({ code: 'TH-01', name: '中文机房', nameTh: 'ห้องไทย', address: '地址', addressTh: 'ที่อยู่' });
+    const items = new (await import('./check-items.service')).CheckItemsService(database.db);
+    const item = await items.create({ code: 'I-01', name: '中文项目', nameTh: 'รายการไทย', category: '环境', categoryTh: 'สภาพแวดล้อม', resultType: 'normal_abnormal', required: true, photoMode: 'none', photoCount: 1, exceptionLevel: 'normal', sort: 1 });
+    const templates = new (await import('./check-templates.service')).CheckTemplatesService(database.db);
+    const template = await templates.create({ name: '中文模板', nameTh: 'เทมเพลตไทย', description: '说明', descriptionTh: 'คำอธิบาย', itemIds: [item.id] });
+    const plans = new (await import('./check-plans.service')).CheckPlansService(database.db);
+    const plan = await plans.create({ name: '中文计划', nameTh: 'แผนไทย', roomIds: [room.id], templateId: template.id, cronExpression: '0 9 * * *', executorId: 'u1', executorName: '中文执行人', executorNameTh: 'ผู้ตรวจสอบไทย', deadlineHours: 2 });
+    expect(plan).toMatchObject({ nameTh: 'แผนไทย', templateNameTh: 'เทมเพลตไทย', roomNamesTh: ['ห้องไทย'] });
+    expect((await items.update(item.id, 'u1', { nameTh: '更新泰语' })).nameTh).toBe('更新泰语');
+    expect((await new RoomsService(database.db).list())[0].nameTh).toBe('ห้องไทย');
+    database.close();
+  });
 });

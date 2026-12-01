@@ -124,6 +124,7 @@ export interface CheckPlan {
   nameTh?: string | null;
   roomIds: string[];
   roomNames: string[];
+  roomNamesTh?: (string | null)[];
   templateId: string;
   templateName: string;
   templateNameTh?: string | null;

@@ -27,7 +27,9 @@ export class CheckTemplatesService {
     return {
       id: row.id,
       name: row.name,
+      nameTh: row.nameTh,
       description: row.description,
+      descriptionTh: row.descriptionTh,
       itemIds: row.itemIds as string[],
       enabled: row.enabled,
       createdAt: row.createdAt,
@@ -54,7 +56,9 @@ export class CheckTemplatesService {
   async create(dto: SaveTemplateRequest): Promise<CheckTemplate> {
     const values: typeof checkTemplates.$inferInsert = {
       name: dto.name,
+      nameTh: dto.nameTh,
       description: dto.description ?? null,
+      descriptionTh: dto.descriptionTh ?? null,
       itemIds: dto.itemIds,
       enabled: dto.enabled ?? true,
     };
@@ -72,7 +76,9 @@ export class CheckTemplatesService {
   ): Promise<CheckTemplate> {
     const patch: Partial<typeof checkTemplates.$inferInsert> = {};
     if (dto.name !== undefined) patch.name = dto.name;
+    if (dto.nameTh !== undefined) patch.nameTh = dto.nameTh;
     if (dto.description !== undefined) patch.description = dto.description;
+    if (dto.descriptionTh !== undefined) patch.descriptionTh = dto.descriptionTh;
     if (dto.itemIds !== undefined) patch.itemIds = dto.itemIds;
     if (dto.enabled !== undefined) patch.enabled = dto.enabled;
     if (Object.keys(patch).length === 0) {

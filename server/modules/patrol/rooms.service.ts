@@ -29,11 +29,14 @@ export class RoomsService {
       id: row.id,
       code: row.code,
       name: row.name,
+      nameTh: row.nameTh,
       address: row.address,
+      addressTh: row.addressTh,
       lat: row.lat,
       lng: row.lng,
       ownerId: row.ownerId,
       ownerName: row.ownerName,
+      ownerNameTh: row.ownerNameTh,
       enabled: row.enabled,
       createdAt: row.createdAt,
     };
@@ -51,11 +54,14 @@ export class RoomsService {
     const values: typeof rooms.$inferInsert = {
       code: dto.code,
       name: dto.name,
+      nameTh: dto.nameTh,
       address: dto.address ?? null,
+      addressTh: dto.addressTh ?? null,
       lat: dto.lat ?? null,
       lng: dto.lng ?? null,
       ownerId: dto.ownerId ?? null,
       ownerName: dto.ownerName ?? null,
+      ownerNameTh: dto.ownerNameTh ?? null,
       enabled: dto.enabled ?? true,
     };
     const rows: RoomRow[] = await this.db
@@ -73,11 +79,14 @@ export class RoomsService {
     const patch: Partial<typeof rooms.$inferInsert> = {};
     if (dto.code !== undefined) patch.code = dto.code;
     if (dto.name !== undefined) patch.name = dto.name;
+    if (dto.nameTh !== undefined) patch.nameTh = dto.nameTh;
     if (dto.address !== undefined) patch.address = dto.address;
+    if (dto.addressTh !== undefined) patch.addressTh = dto.addressTh;
     if (dto.lat !== undefined) patch.lat = dto.lat;
     if (dto.lng !== undefined) patch.lng = dto.lng;
     if (dto.ownerId !== undefined) patch.ownerId = dto.ownerId;
     if (dto.ownerName !== undefined) patch.ownerName = dto.ownerName;
+    if (dto.ownerNameTh !== undefined) patch.ownerNameTh = dto.ownerNameTh;
     if (dto.enabled !== undefined) patch.enabled = dto.enabled;
     if (Object.keys(patch).length === 0) {
       throw new BadRequestException('未提供可更新字段');

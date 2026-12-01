@@ -28,9 +28,13 @@ export class CheckItemsService {
       id: row.id,
       code: row.code,
       name: row.name,
+      nameTh: row.nameTh,
       category: row.category,
+      categoryTh: row.categoryTh,
       standard: row.standard,
+      standardTh: row.standardTh,
       method: row.method,
+      methodTh: row.methodTh,
       resultType: row.resultType as CheckItemDef['resultType'],
       unit: row.unit,
       minValue: row.minValue,
@@ -56,9 +60,13 @@ export class CheckItemsService {
     const values: typeof checkItems.$inferInsert = {
       code: dto.code,
       name: dto.name,
+      nameTh: dto.nameTh,
       category: dto.category,
+      categoryTh: dto.categoryTh ?? null,
       standard: dto.standard ?? null,
+      standardTh: dto.standardTh ?? null,
       method: dto.method ?? null,
+      methodTh: dto.methodTh ?? null,
       resultType: dto.resultType,
       unit: dto.unit ?? null,
       minValue: dto.minValue ?? null,
@@ -85,9 +93,13 @@ export class CheckItemsService {
     const patch: Partial<typeof checkItems.$inferInsert> = {};
     if (dto.code !== undefined) patch.code = dto.code;
     if (dto.name !== undefined) patch.name = dto.name;
+    if (dto.nameTh !== undefined) patch.nameTh = dto.nameTh;
     if (dto.category !== undefined) patch.category = dto.category;
+    if (dto.categoryTh !== undefined) patch.categoryTh = dto.categoryTh;
     if (dto.standard !== undefined) patch.standard = dto.standard;
+    if (dto.standardTh !== undefined) patch.standardTh = dto.standardTh;
     if (dto.method !== undefined) patch.method = dto.method;
+    if (dto.methodTh !== undefined) patch.methodTh = dto.methodTh;
     if (dto.resultType !== undefined) patch.resultType = dto.resultType;
     if (dto.unit !== undefined) patch.unit = dto.unit;
     if (dto.minValue !== undefined) patch.minValue = dto.minValue;

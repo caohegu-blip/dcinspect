@@ -41,15 +41,20 @@ export class CheckPlansService {
   private toPlanRow(
     row: PlanRow,
     roomNames: string[],
+    roomNamesTh: (string | null)[],
     templateName: string,
+    templateNameTh: string | null,
   ): CheckPlan {
     return {
       id: row.id,
       name: row.name,
+      nameTh: row.nameTh,
       roomIds: this.planRoomIds(row),
       roomNames,
+      roomNamesTh,
       templateId: row.templateId,
       templateName,
+      templateNameTh,
       cronExpression: row.cronExpression,
       executorId: row.executorId,
       executorName: row.executorName,
@@ -62,20 +67,20 @@ export class CheckPlansService {
   private async buildPlan(row: PlanRow): Promise<CheckPlan> {
     const roomIds = this.planRoomIds(row);
     const roomRows = await this.db
-      .select({ id: rooms.id, name: rooms.name })
+      .select({ id: rooms.id, name: rooms.name, nameTh: rooms.nameTh })
       .from(rooms)
       .where(inArray(rooms.id, roomIds));
     const templateRows = await this.db
-      .select({ name: checkTemplates.name })
+      .select({ name: checkTemplates.name, nameTh: checkTemplates.nameTh })
       .from(checkTemplates)
       .where(eq(checkTemplates.id, row.templateId));
     const roomNameById = new Map<string, string>(
-      roomRows.map((r: { id: string; name: string }) => [r.id, r.name]),
+      roomRows.map((r: { id: string; name: string; nameTh: string | null }) => [r.id, r.name]),
     );
-    const roomNames = roomIds
-      .filter((id: string) => roomNameById.has(id))
-      .map((id: string) => roomNameById.get(id) ?? '');
-    return this.toPlanRow(row, roomNames, templateRows[0]?.name ?? '');
+    const roomNames = roomIds.filter((id: string) => roomNameById.has(id)).map((id: string) => roomNameById.get(id) ?? '');
+    const roomNameThById = new Map<string, string | null>(roomRows.map((r: { id: string; name: string; nameTh: string | null }) => [r.id, r.nameTh]));
+    const roomNamesTh = roomIds.filter((id: string) => roomNameById.has(id)).map((id: string) => roomNameThById.get(id) ?? null);
+    return this.toPlanRow(row, roomNames, roomNamesTh, templateRows[0]?.name ?? '', templateRows[0]?.nameTh ?? null);
   }
 
   async list(): Promise<CheckPlan[]> {
@@ -93,40 +98,36 @@ export class CheckPlansService {
     const roomRows =
       roomIds.length > 0
         ? await this.db
-            .select({ id: rooms.id, name: rooms.name })
+            .select({ id: rooms.id, name: rooms.name, nameTh: rooms.nameTh })
             .from(rooms)
             .where(inArray(rooms.id, roomIds))
         : [];
     const templateRows = await this.db
-      .select({ id: checkTemplates.id, name: checkTemplates.name })
+      .select({ id: checkTemplates.id, name: checkTemplates.name, nameTh: checkTemplates.nameTh })
       .from(checkTemplates)
       .where(inArray(checkTemplates.id, templateIds));
     const roomNameById = new Map<string, string>(
       roomRows.map((r: { id: string; name: string }) => [r.id, r.name]),
     );
     const templateNameById = new Map<string, string>(
-      templateRows.map((r: { id: string; name: string }) => [r.id, r.name]),
+      templateRows.map((r: { id: string; name: string; nameTh: string | null }) => [r.id, r.name]),
     );
-    return rows.map(
-      (row: PlanRow): CheckPlan =>
-        this.toPlanRow(
-          row,
-          this.planRoomIds(row)
-            .filter((id: string) => roomNameById.has(id))
-            .map((id: string) => roomNameById.get(id) ?? ''),
-          templateNameById.get(row.templateId) ?? '',
-        ),
-    );
+    return rows.map((row: PlanRow): CheckPlan => {
+      const ids = this.planRoomIds(row).filter((id: string) => roomNameById.has(id));
+      return this.toPlanRow(row, ids.map((id: string) => roomNameById.get(id) ?? ''), ids.map((id: string) => roomRows.find((room) => room.id === id)?.nameTh ?? null), templateNameById.get(row.templateId) ?? '', templateRows.find((template) => template.id === row.templateId)?.nameTh ?? null);
+    });
   }
 
   async create(dto: SavePlanRequest): Promise<CheckPlan> {
     this.validateCron(dto.cronExpression);
     const values: typeof checkPlans.$inferInsert = {
       name: dto.name,
+      nameTh: dto.nameTh ?? null,
       roomIds: dto.roomIds,
       templateId: dto.templateId,
       executorId: dto.executorId,
       executorName: dto.executorName,
+      executorNameTh: dto.executorNameTh ?? null,
       cronExpression: dto.cronExpression.trim(),
       deadlineHours: dto.deadlineHours,
       enabled: dto.enabled ?? true,
@@ -145,6 +146,7 @@ export class CheckPlansService {
   ): Promise<CheckPlan> {
     const patch: Partial<typeof checkPlans.$inferInsert> = {};
     if (dto.name !== undefined) patch.name = dto.name;
+    if (dto.nameTh !== undefined) patch.nameTh = dto.nameTh;
     if (dto.roomIds !== undefined) {
       if (dto.roomIds.length === 0) {
         throw new BadRequestException('至少关联一个机房');
@@ -160,6 +162,7 @@ export class CheckPlansService {
     if (dto.executorName !== undefined) {
       patch.executorName = dto.executorName;
     }
+    if (dto.executorNameTh !== undefined) patch.executorNameTh = dto.executorNameTh;
     if (dto.deadlineHours !== undefined) {
       patch.deadlineHours = dto.deadlineHours;
     }
