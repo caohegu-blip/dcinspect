@@ -17,6 +17,7 @@ export function resolveRequestLocale(request: Pick<Request, 'headers'>): Support
   }).filter((candidate) => candidate.quality > 0).sort((a, b) => b.quality - a.quality);
   for (const candidate of candidates) {
     const base = candidate.tag.toLowerCase().split(/[-_]/)[0];
+    if (candidate.tag === '*') return 'zh';
     if (base === 'zh' || base === 'th') return normalizeLocale(candidate.tag);
   }
   return 'zh';
@@ -30,7 +31,8 @@ export class AcceptLanguageHeaderResolver implements I18nResolver {
 }
 
 export function localePath(): string {
-  const productionPath = join(process.cwd(), 'dist', 'server', 'locales');
-  const sourcePath = join(process.cwd(), 'shared', 'locales');
-  return existsSync(productionPath) ? productionPath : sourcePath;
+  const modulePath = join(__dirname, '..', 'locales');
+  const sourcePath = join(__dirname, '..', '..', 'shared', 'locales');
+  const cwdPath = join(process.cwd(), 'shared', 'locales');
+  return [modulePath, sourcePath, cwdPath].find((candidate) => existsSync(candidate)) ?? modulePath;
 }

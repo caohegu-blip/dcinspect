@@ -4,5 +4,14 @@
   "usernameRequired": "请输入用户名",
   "passwordRequired": "请输入密码",
   "nameRequired": "请输入名称",
+  "isNotEmpty": "{field}不能为空",
+  "isString": "{field}必须是字符串",
+  "maxLength": "{field}长度不能超过{max}",
+  "isBoolean": "{field}必须是布尔值",
+  "isInt": "{field}必须是整数",
+  "isIn": "{field}取值无效",
+  "isArray": "{field}必须是数组",
+  "arrayMinSize": "{field}至少需要{min}项",
+  "isUUID": "{field}必须是有效的UUID",
   "languageUnsupported": "仅支持中文和泰语"
 }

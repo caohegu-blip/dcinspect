@@ -1,4 +1,5 @@
-import { BadRequestException, Controller, Get, Param, Post, Res, UploadedFile, UseInterceptors } from '@nestjs/common';
+import { BadRequestException, Controller, Get, HttpStatus, Param, Post, Res, UploadedFile, UseInterceptors } from '@nestjs/common';
+import { LocalizedHttpException } from '../../common/interfaces/localized-exception';
 import { FileInterceptor } from '@nestjs/platform-express';
 import { randomUUID } from 'node:crypto';
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
@@ -13,7 +14,8 @@ export class FilesController {
   @Post()
   @UseInterceptors(FileInterceptor('file', { limits: { fileSize: MAX_IMAGE_BYTES } }))
   upload(@UploadedFile() file?: Express.Multer.File): { url: string } {
-    if (!file || !file.mimetype.startsWith('image/')) throw new BadRequestException('仅支持上传图片文件');
+    if (!file) throw new LocalizedHttpException('errors.fileMissing', {}, HttpStatus.BAD_REQUEST);
+    if (!file.mimetype.startsWith('image/')) throw new LocalizedHttpException('errors.imageOnly', {}, HttpStatus.BAD_REQUEST);
     const extension = file.mimetype === 'image/png' ? '.png' : '.jpg';
     mkdirSync(UPLOAD_DIR, { recursive: true });
     const name = `${randomUUID()}${extension}`;

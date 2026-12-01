@@ -6,6 +6,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { and, desc, eq } from 'drizzle-orm';
+import { LocalizedHttpException } from '@server/common/interfaces/localized-exception';
 import {
   LOCAL_DATABASE,
   type LocalDatabase,
@@ -107,7 +108,7 @@ export class ExceptionOrdersService {
       .from(exceptionOrders)
       .where(eq(exceptionOrders.id, id));
     if (rows.length === 0) throw new NotFoundException('异常单不存在');
-    if (rows[0].status !== expected) throw new ConflictException(message);
+    if (rows[0].status !== expected) throw new LocalizedHttpException(message === '异常单当前状态不是待处理，无法派单' ? 'errors.exceptionNotOpen' : message === '异常单当前状态不是处理中，无法提交整改' ? 'errors.exceptionNotProcessing' : 'errors.exceptionNotChecking', {}, 409);
   }
 
   async dispatch(

@@ -7,6 +7,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { and, asc, count, desc, eq, gte, inArray, lt } from 'drizzle-orm';
+import { LocalizedHttpException } from '@server/common/interfaces/localized-exception';
 import type { SQL } from 'drizzle-orm';
 import {
   LOCAL_DATABASE,
@@ -406,16 +407,14 @@ export class CheckTasksService {
     for (const item of items) {
       if (item.photoMode === 'required') {
         if (!item.result) {
-          throw new BadRequestException(`点检项「${item.name}」必须填写检查结果`);
+          throw new LocalizedHttpException('errors.resultRequired', { name: item.name }, 400);
         }
         if (!Array.isArray(item.photos) || item.photos.length === 0) {
-          throw new BadRequestException(`点检项「${item.name}」必须上传照片`);
+          throw new LocalizedHttpException('errors.photoRequired', { name: item.name }, 400);
         }
       }
       if (item.result === 'abnormal' && !item.description) {
-        throw new BadRequestException(
-          `点检项「${item.name}」结果为异常，必须填写异常描述`,
-        );
+        throw new LocalizedHttpException('errors.abnormalDescriptionRequired', { name: item.name }, 400);
       }
     }
   }

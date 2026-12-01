@@ -6,6 +6,7 @@ import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { AppModule } from './app.module';
+import { validationExceptionFactory } from './common/validation';
 
 describe('bilingual HTTP errors', () => {
   let app: INestApplication;
@@ -14,7 +15,8 @@ describe('bilingual HTTP errors', () => {
     process.env.DCINSPECT_DATA_DIR = mkdtempSync(join(tmpdir(), 'dcinspect-i18n-'));
     const moduleRef = await NestFactory.create(AppModule);
     app = moduleRef;
-    app.useGlobalPipes(new ValidationPipe({ transform: true, whitelist: true }));
+    app.useGlobalPipes(new ValidationPipe({ transform: true, whitelist: true, exceptionFactory: validationExceptionFactory }));
+    app.getHttpAdapter().get('/test-unknown', () => { throw new Error('secret-token/password'); });
     await app.init();
   });
 
@@ -63,6 +65,20 @@ describe('bilingual HTTP errors', () => {
     expect(thResponse.body.error.message).toBe('ชื่อผู้ใช้หรือรหัสผ่านไม่ถูกต้อง');
   });
 
+  it('handles wildcard and q=0 deterministically and hides unknown internals', async () => {
+    const wildcard = await request(app.getHttpServer()).get('/api/rooms').set('Accept-Language', '*;q=0.9, th;q=0.1');
+    const excluded = await request(app.getHttpServer()).get('/api/rooms').set('Accept-Language', 'th;q=0, zh;q=0');
+    const unknown = await request(app.getHttpServer()).get('/test-unknown').set('Accept-Language', 'th');
+    expect(wildcard.body.error.message).toBe('请先登录');
+    expect(excluded.body.error.message).toBe('请先登录');
+    expect(unknown.status).toBe(500);
+    expect(unknown.body.error.code).toBe('INTERNAL_ERROR');
+    expect(unknown.body.error.message).toBe('เกิดข้อผิดพลาดภายในเซิร์ฟเวอร์');
+    expect(unknown.body.error).not.toHaveProperty('stack');
+    expect(unknown.body.error).not.toHaveProperty('cause');
+    expect(JSON.stringify(unknown.body)).not.toContain('secret-token');
+  });
+
   it('localizes validation failures', async () => {
     const response = await request(app.getHttpServer())
       .post('/api/rooms')
@@ -70,7 +86,10 @@ describe('bilingual HTTP errors', () => {
       .set('Authorization', `Bearer ${await token('admin', 'Admin123!')}`)
       .send({});
     expect(response.status).toBe(400);
-    expect(response.body.error.message).toContain('กรุณากรอกข้อมูลนี้');
+    expect(response.body.error.message).toContain('ต้องไม่ว่าง');
+    expect(response.body.error.fieldErrors).toEqual(expect.arrayContaining([
+      expect.objectContaining({ property: 'name', constraint: 'isNotEmpty' }),
+    ]));
   });
 
   it('localizes role, not-found, conflict, query, and file errors', async () => {

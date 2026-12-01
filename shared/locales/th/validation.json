@@ -4,5 +4,14 @@
   "usernameRequired": "กรุณากรอกชื่อผู้ใช้",
   "passwordRequired": "กรุณากรอกรหัสผ่าน",
   "nameRequired": "กรุณากรอกชื่อ",
+  "isNotEmpty": "{field}ต้องไม่ว่าง",
+  "isString": "{field}ต้องเป็นข้อความ",
+  "maxLength": "{field}ต้องมีความยาวไม่เกิน {max}",
+  "isBoolean": "{field}ต้องเป็นค่าบูลีน",
+  "isInt": "{field}ต้องเป็นจำนวนเต็ม",
+  "isIn": "ค่า {field} ไม่ถูกต้อง",
+  "isArray": "{field}ต้องเป็นอาร์เรย์",
+  "arrayMinSize": "{field}ต้องมีอย่างน้อย {min} รายการ",
+  "isUUID": "{field}ต้องเป็น UUID ที่ถูกต้อง",
   "languageUnsupported": "รองรับเฉพาะภาษาจีนและภาษาไทย"
 }
