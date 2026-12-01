@@ -116,7 +116,7 @@ export class AuthService implements OnModuleInit {
     const categoryTh: Record<string, string> = { '环境': 'สภาพแวดล้อม', '供配电': 'ระบบจ่ายไฟ', '安防': 'ความปลอดภัย', '网络': 'เครือข่าย', '服务器': 'เซิร์ฟเวอร์', '运维': 'ปฏิบัติการ', '安全': 'ความปลอดภัย' };
     const itemIds = definitions.map((definition) => `10000000-0000-4000-8000-${String(definitions.indexOf(definition) + 1).padStart(12, '0')}`);
     definitions.forEach(([code, name, category, standard, method, nameTh], index) => {
-      const existing = this.db.select().from(checkItems).where(eq(checkItems.code, code)).get();
+      const existing = this.db.select().from(checkItems).where(eq(checkItems.id, itemIds[index])).get();
       const values = { nameTh, categoryTh: categoryTh[category], standardTh: 'ตรวจสอบตามมาตรฐานที่กำหนด', methodTh: 'ตรวจสอบหน้างาน' };
       if (!existing) this.db.insert(checkItems).values({ id: itemIds[index], code, name, nameTh, category, categoryTh: values.categoryTh, standard, standardTh: values.standardTh, method, methodTh: values.methodTh, resultType: 'normal_abnormal', required: true, photoMode: index === 0 ? 'required' : 'none', photoCount: 1, exceptionLevel: index < 3 ? 'important' : 'normal', sort: index + 1, enabled: true, createdAt: now, updatedAt: now }).run();
       else this.db.update(checkItems).set({ nameTh: existing.nameTh ?? values.nameTh, categoryTh: existing.categoryTh ?? values.categoryTh, standardTh: existing.standardTh ?? values.standardTh, methodTh: existing.methodTh ?? values.methodTh }).where(eq(checkItems.id, existing.id)).run();

@@ -95,7 +95,46 @@ server/client 均通过。
 
 `git diff --check` 通过。
 
-注意：为保持现有未迁移表单页面的类型检查可通过，四个表单组件只放宽了回调 payload 的本地兼容类型，没有改动页面 UI 或业务逻辑；后续阶段应补齐双语表单字段。
+
+## 二次复审修复证据
+
+针对 `.superpowers/sdd/phase-2-rereview.md`：
+
+### RED
+
+先临时将默认点检项匹配改回 `where(code)`，运行：
+
+```text
+npm test -- --run server/modules/auth/auth.service.spec.ts
+```
+
+新增真实旧库回归失败：随机 UUID、同 code 的自定义记录被错误写入泰语字段（1 failed, 2 passed）。
+
+### GREEN
+
+恢复固定默认 UUID 匹配 `where(id = fixedDefaultId)`。固定 ID 即使 code 被修改仍补空字段；随机 ID 同 code 不会被修改，也不会阻止固定默认记录补种。测试手工用 `better-sqlite3` 创建无泰语列、`user_version=1` 的旧版全表，插入固定 ID 改 code 和随机 ID 同 code 记录，关闭后再通过 `createLocalDatabase` 迁移，执行两次 `ensureDefaultAccounts()`，关闭并重开后再次执行。
+
+### 最终验证
+
+```text
+npm test -- --run server/modules/auth/auth.service.spec.ts server/modules/patrol/local-sqlite.services.spec.ts
+```
+
+2 个测试文件、7 个测试通过。
+
+```text
+npm test
+```
+
+17 个测试文件、47 个测试通过。
+
+```text
+npm run type:check
+```
+
+server/client 均通过。
+
+`git diff --check` 通过。
 
 ## Concerns
 
