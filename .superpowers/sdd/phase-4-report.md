@@ -15,7 +15,9 @@
   - 上传目录在模块加载时固化，未写入测试临时目录；
   - DTO 缺少真实 `isIn` 验证。
 - GREEN：先迁移生产异常、删除中文反查、补齐框架上传分支和 DTO 约束，再运行同一组定向测试，48/48 通过。
-- 回归：完整 `npm test` 为 19 files / 101 tests 全部通过；相对阶段 4 原报告的 18 files / 60 tests，增加 1 个测试文件和 41 个测试。
+- 专项最终复审 RED：继续先新增普通框架 404 中泰用例、malformed JSON 框架 400 用例并扩大源码扫描；定向运行 51 tests，其中 3 tests 按预期失败，分别暴露 `Cannot DELETE ...` 与 `Unexpected end of JSON input` 原文。
+- 专项最终复审 GREEN：加入普通框架 `HttpException` 状态/key/code 安全映射和资源后，同一组 51/51 通过。
+- 回归：完整 `npm test` 为 19 files / 104 tests 全部通过；相对阶段 4 原报告的 18 files / 60 tests，增加 1 个测试文件和 44 个测试。
 
 ## A. 全量稳定错误迁移
 
@@ -33,19 +35,20 @@
 - `files.controller.ts`：缺文件、非图片、下载路径非法、文件不存在；
 - `photos.controller.ts`：照片 view 地址非法。
 
-`GlobalExceptionFilter` 已删除 `FALLBACK_KEYS` 和完整中文句子反向选 key 的生产路径。Multer 原始错误与 Nest 转换后的 `PAYLOAD_TOO_LARGE` 作为明确的框架特殊分支处理；未知 500 仍仅记录服务端日志，不向响应泄露 stack/cause。
+`GlobalExceptionFilter` 已删除 `FALLBACK_KEYS` 和完整中文句子反向选 key 的生产路径。普通框架 `HttpException` 不再返回 raw message：validation 保留结构化 `fieldErrors`，其他 4xx/5xx 按明确 status 映射为稳定 `errors.*` key 和 response code，未知状态按 4xx=`errors.badRequest`、5xx=`errors.internal` 安全回退；404 使用 `errors.routeNotFound`，不会泄露 `Cannot METHOD /path`。Multer 原始错误与 Nest 转换后的 `PAYLOAD_TOO_LARGE` 仍作为精确框架特殊分支处理；未知 500 仅记录服务端日志，不向响应泄露 stack/cause。
 
-新增 `errors.invalidExceptionStatus` 中泰资源。当前 `nestjs-i18n@10.8.5` 默认 formatter 的参数语法是 `{name}`；`{{name}}` 会转义成字面量 `{name}`，本次真实 HTTP RED/GREEN 已证明并锁定实际插值行为。
+新增 `errors.invalidExceptionStatus`、`errors.routeNotFound`、`errors.badRequest` 中泰资源。当前 `nestjs-i18n@10.8.5` 默认 formatter 的参数语法是 `{name}`；`{{name}}` 会转义成字面量 `{name}`，本次真实 HTTP RED/GREEN 已证明并锁定实际插值行为。
 
 ## 源码契约扫描
 
-`server/i18n-source-contract.spec.ts` 使用 TypeScript AST 扫描 `server/modules/**/*.ts`（排除 spec）：
+`server/i18n-source-contract.spec.ts` 使用 TypeScript AST 扫描全部 `server/**/*.ts` 生产源码（递归排除 `*.spec.ts`）：
 
-1. 禁止 `BadRequestException`、`ConflictException`、`ForbiddenException`、`HttpException`、`NotFoundException`、`UnauthorizedException`、`BusinessException` 等业务异常构造留在模块生产源码；
-2. 所有 `LocalizedHttpException` 第一参数必须是字面量稳定 `errors.*` key，动态 key 会失败；
-3. 因为只检查异常 AST 节点，不扫描普通字符串，所以中文日志和内部非客户端文本不会误报；
+1. 禁止除 `LocalizedHttpException` 外任意以 `Exception` 结尾的普通项目异常构造；唯一白名单是 `server/common/validation.ts` 中参数必须精确为 `errors` 的 `new BadRequestException(errors)` ValidationPipe factory；
+2. 禁止直接 `throw new Error('中文/泰文')` 的客户端展示文本，同时不扫描普通日志字符串，因此中文日志和内部非客户端文本不会误报；
+3. 所有 `LocalizedHttpException` 第一参数必须是字面量稳定 `errors.*` key，动态 key 会失败；
 4. 明确断言生产 filter 不含 `FALLBACK_KEYS`；
-5. 收集全部 `LocalizedHttpException` key，断言中泰 `errors.json` key 集合对称、全部值非空、每个运行时 key 在两种资源中存在。
+5. 收集全部 `LocalizedHttpException` key，以及 filter 内所有字面量 `errors.*` runtime key（包含 `t()`、状态映射、fallback 和特殊框架分支）；
+6. 断言中泰 `errors.json` key 集合对称、全部值为非空字符串、每个运行时 key 在两种资源中存在。
 
 ## B. 真实 HTTP 测试矩阵
 
@@ -55,6 +58,8 @@
 
 - 缺 token：无 header、`zh`、`zh-CN`、`th-TH`、q 列表、无效语言；
 - wildcard 优先回退中文；`zh/th;q=0` 排除后回退中文；
+- 普通框架 404 不存在路由：`zh`/`th-TH` 均断言 404、`NOT_FOUND`、`errors.routeNotFound`，且不含 `Cannot`、method 或 URL；
+- malformed JSON 普通框架 400：泰语断言 400、`BAD_REQUEST`、`errors.badRequest`，且不含 JSON/parser 原文；
 - unknown 500 泰语响应，断言 `INTERNAL_ERROR` 且无 stack/cause/敏感文本。
 
 ### 动态任务错误
@@ -114,7 +119,7 @@
 
 ## C. 质量验证
 
-- `npm test`：19 files / 101 tests passed。
+- `npm test`：19 files / 104 tests passed。
 - `npm run type:check`：server/client 均通过。
 - `npm run eslint`：通过。
 - `npm run build:server`：通过。

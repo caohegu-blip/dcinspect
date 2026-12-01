@@ -6,6 +6,37 @@ import { ApiErrorResponse } from '../interfaces/api_response.interface';
 import { resolveRequestLocale } from '../i18n';
 import { LocalizedHttpException } from '../interfaces/localized-exception';
 
+const FRAMEWORK_HTTP_ERROR_KEYS: Readonly<Partial<Record<HttpStatus, string>>> = {
+  [HttpStatus.BAD_REQUEST]: 'errors.badRequest',
+  [HttpStatus.UNAUTHORIZED]: 'errors.authInvalid',
+  [HttpStatus.FORBIDDEN]: 'errors.forbidden',
+  [HttpStatus.NOT_FOUND]: 'errors.routeNotFound',
+  [HttpStatus.METHOD_NOT_ALLOWED]: 'errors.badRequest',
+  [HttpStatus.NOT_ACCEPTABLE]: 'errors.badRequest',
+  [HttpStatus.REQUEST_TIMEOUT]: 'errors.badRequest',
+  [HttpStatus.CONFLICT]: 'errors.conflict',
+  [HttpStatus.GONE]: 'errors.routeNotFound',
+  [HttpStatus.PRECONDITION_FAILED]: 'errors.badRequest',
+  [HttpStatus.UNSUPPORTED_MEDIA_TYPE]: 'errors.badRequest',
+  [HttpStatus.UNPROCESSABLE_ENTITY]: 'errors.badRequest',
+  [HttpStatus.TOO_MANY_REQUESTS]: 'errors.generic',
+  [HttpStatus.INTERNAL_SERVER_ERROR]: 'errors.internal',
+  [HttpStatus.NOT_IMPLEMENTED]: 'errors.internal',
+  [HttpStatus.BAD_GATEWAY]: 'errors.internal',
+  [HttpStatus.SERVICE_UNAVAILABLE]: 'errors.internal',
+  [HttpStatus.GATEWAY_TIMEOUT]: 'errors.internal',
+};
+
+function frameworkErrorKey(status: HttpStatus): string {
+  return FRAMEWORK_HTTP_ERROR_KEYS[status] ??
+    (status >= HttpStatus.INTERNAL_SERVER_ERROR ? 'errors.internal' : 'errors.badRequest');
+}
+
+function responseCodeForStatus(status: HttpStatus): ResponseCode {
+  return HTTP_STATUS_TO_RESPONSE_CODE_MAP[status] ??
+    (status >= HttpStatus.INTERNAL_SERVER_ERROR ? ResponseCode.INTERNAL_ERROR : ResponseCode.BAD_REQUEST);
+}
+
 @Injectable()
 @Catch()
 export class GlobalExceptionFilter implements ExceptionFilter {
@@ -61,16 +92,14 @@ export class GlobalExceptionFilter implements ExceptionFilter {
       message = this.t('errors.fileTooLarge', request);
     } else if (exception instanceof HttpException) {
       status = exception.getStatus() as HttpStatus;
-      code = HTTP_STATUS_TO_RESPONSE_CODE_MAP[status];
+      code = responseCodeForStatus(status);
       const raw = exception.getResponse();
       const rawMessage = typeof raw === 'object' && raw !== null ? (raw as any).message : raw;
       if (Array.isArray(rawMessage) && rawMessage.some((item) => item && typeof item === 'object' && ('constraints' in item || 'children' in item))) {
         fieldErrors = this.validationErrors(rawMessage, request);
         message = fieldErrors.map((item) => item.message).join('; ') || this.t('validation.invalid', request);
-      } else if (Array.isArray(rawMessage)) {
-        message = rawMessage.map((item) => String(item)).join('; ');
       } else {
-        message = String(rawMessage ?? exception.message);
+        message = this.t(frameworkErrorKey(status), request);
       }
     } else if (typeof exception === 'object' && exception !== null && (exception as any).code === '22P02') {
       status = HttpStatus.NOT_FOUND;

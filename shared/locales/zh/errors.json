@@ -7,6 +7,8 @@
   "usernameExists": "用户名已存在",
   "forbidden": "无操作权限，请联系管理员分配角色",
   "notFound": "请求的资源不存在",
+  "routeNotFound": "请求的接口不存在",
+  "badRequest": "请求参数或格式不正确",
   "roomNotFound": "机房不存在",
   "itemNotFound": "点检项目不存在",
   "templateNotFound": "点检模板不存在",

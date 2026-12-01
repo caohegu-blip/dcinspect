@@ -134,6 +134,30 @@ describe('bilingual HTTP errors', () => {
     expect(response.body.error).toMatchObject({ code: 'UNAUTHORIZED', message: expected });
   });
 
+  it.each([
+    ['zh', '请求的接口不存在'],
+    ['th-TH', 'ไม่พบเส้นทาง API ที่ร้องขอ'],
+  ])('localizes framework 404 routes for %s without leaking method or URL', async (language, expected) => {
+    const response = await request(app.getHttpServer())
+      .delete('/api/no-such-route')
+      .set('Accept-Language', language);
+    expect(response.status).toBe(404);
+    expect(response.body.error).toMatchObject({ code: 'NOT_FOUND', message: expected });
+    expect(response.body.error.message).not.toContain('Cannot');
+    expect(response.body.error.message).not.toContain('/api/no-such-route');
+  });
+
+  it('localizes a malformed JSON framework 400 without leaking parser text', async () => {
+    const response = await request(app.getHttpServer())
+      .post('/api/auth/login')
+      .set('Accept-Language', 'th-TH')
+      .set('Content-Type', 'application/json')
+      .send('{"username":');
+    expect(response.status).toBe(400);
+    expect(response.body.error).toMatchObject({ code: 'BAD_REQUEST', message: 'คำขอไม่ถูกต้อง' });
+    expect(response.body.error.message).not.toMatch(/JSON|token|Unexpected|position/i);
+  });
+
   it('handles wildcard and q=0 deterministically and hides unknown internals', async () => {
     const wildcard = await request(app.getHttpServer()).get('/api/rooms').set('Accept-Language', '*;q=0.9, th;q=0.1');
     const excluded = await request(app.getHttpServer()).get('/api/rooms').set('Accept-Language', 'th;q=0, zh;q=0');
