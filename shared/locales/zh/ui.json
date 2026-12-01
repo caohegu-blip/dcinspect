@@ -270,5 +270,8 @@
   "watermarkUnknown": "未知",
   "watermarkNoLocation": "未获取定位",
   "watermarkCanvasError": "无法创建画布",
-  "watermarkGenerateError": "水印照片生成失败"
+  "watermarkGenerateError": "水印照片生成失败",
+  "notFoundTitle": "页面不存在",
+  "notFoundDescription": "无法找到您访问的页面，请检查地址或返回任务列表。",
+  "notFoundReturn": "返回任务列表"
 }

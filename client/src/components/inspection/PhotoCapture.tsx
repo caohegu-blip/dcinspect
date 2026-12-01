@@ -2,7 +2,7 @@ import React, { useMemo, useRef, useState } from 'react';
 import { Camera, Loader2, X } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
-import { axiosForBackend, errorMessage } from '@client/src/api/http';
+import { axiosForBackend, errorMessage, localizedError } from '@client/src/api/http';
 import { useAuth } from '@client/src/app/auth';
 import { useLocalizedField } from '@client/src/hooks/use-localized-field';
 import PhotoImg from '@client/src/components/inspection/PhotoImg';
@@ -107,7 +107,7 @@ const PhotoCapture: React.FC<PhotoCaptureProps> = ({ roomName, inspectorName, ph
       toast.success(t('photoUploadSuccess', { count: urls.length }));
     } catch (uploadError) {
       console.error('Watermarked photo upload failed', uploadError);
-      toast.error(errorMessage(uploadError) || t('photoUploadError'));
+      toast.error(errorMessage(uploadError, localizedError('photoUploadError', 'ui')));
     } finally {
       setUploading(false);
       if (inputRef.current) inputRef.current.value = '';

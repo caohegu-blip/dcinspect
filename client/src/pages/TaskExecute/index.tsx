@@ -3,7 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { AlertTriangle, ArrowLeft, ArrowRight, Camera, CheckCircle2, Clock3, Loader2, Send } from 'lucide-react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { toast } from 'sonner';
-import { errorMessage } from '@client/src/api/http';
+import { errorMessage, httpStatus } from '@client/src/api/http';
 import { getTask, submitTask } from '@client/src/api/tasks';
 import { useAuth } from '@client/src/app/auth';
 import { useLocalizedField } from '@client/src/hooks/use-localized-field';
@@ -33,9 +33,18 @@ export default function TaskExecutePage() {
   const [task, setTask] = useState<CheckTask | null>(null);
   const [items, setItems] = useState<TaskCheckItem[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<unknown>(null);
   const [submitting, setSubmitting] = useState(false);
   const [active, setActive] = useState(0);
-  useEffect(() => { if (!id) return; setLoading(true); getTask(id).then((data) => { setTask(data); setItems(data.items); }).catch((loadError) => toast.error(errorMessage(loadError))).finally(() => setLoading(false)); }, [id]);
+  const load = () => {
+    if (!id) { setLoading(false); return Promise.resolve(); }
+    setLoading(true); setLoadError(null);
+    return getTask(id)
+      .then((data) => { setTask(data); setItems(data.items); })
+      .catch(setLoadError)
+      .finally(() => setLoading(false));
+  };
+  useEffect(() => { void load(); }, [id]);
   const completed = items.filter((item) => Boolean(item.result)).length;
   const readOnly = task?.status === 'completed';
   const current = items[active];
@@ -54,6 +63,8 @@ export default function TaskExecutePage() {
     finally { setSubmitting(false); }
   }
   if (loading) return <div className="panel empty"><Loader2 className="spin" size={26} /><p>{t('executeLoading')}</p></div>;
+  if (loadError && httpStatus(loadError) === 404) return <div className="panel empty"><AlertTriangle size={26} /><div className="empty-title">{t('executeNotFound')}</div><Link className="btn btn-primary empty-action" to="/tasks">{t('executeReturnTasks')}</Link></div>;
+  if (loadError) return <div className="panel empty"><AlertTriangle size={26} /><div className="empty-title">{errorMessage(loadError)}</div><button className="btn btn-primary empty-action" onClick={() => void load()}>{t('retry', { ns: 'common' })}</button></div>;
   if (!task) return <div className="panel empty"><AlertTriangle size={26} /><div className="empty-title">{t('executeNotFound')}</div><Link className="btn btn-primary empty-action" to="/tasks">{t('executeReturnTasks')}</Link></div>;
   const roomName = field(task.roomName, task.roomNameTh, t('taskUnlinkedRoom'));
   const inspectorName = field(profile?.name, profile?.nameTh, '');

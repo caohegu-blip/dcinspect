@@ -70,3 +70,41 @@ describe('frontend localization source contract', () => {
     expect(violations).toEqual([]);
   });
 });
+
+describe('review error-state source contract', () => {
+  it('stores structured errors or translation keys instead of rendered messages', () => {
+    const paths = [
+      'pages/Login/index.tsx', 'pages/Stats/index.tsx', 'pages/Exceptions/index.tsx',
+      'pages/Rooms/RoomsFormDialog.tsx', 'pages/CheckItems/CheckItemsFormDialog.tsx',
+      'pages/Templates/TemplatesFormDialog.tsx', 'pages/Plans/PlansFormDialog.tsx',
+    ];
+    for (const relative of paths) {
+      const source = readFileSync(resolve(ROOT, relative), 'utf8');
+      expect(source, relative).not.toMatch(/set(?:Load)?Error\(errorMessage\(/);
+    }
+  });
+
+  it('gives every reviewed collection page loading, error, empty, and retry branches', () => {
+    const paths = ['pages/Rooms/index.tsx', 'pages/CheckItems/index.tsx', 'pages/Templates/index.tsx', 'pages/Plans/index.tsx', 'pages/Exceptions/index.tsx'];
+    for (const relative of paths) {
+      const source = readFileSync(resolve(ROOT, relative), 'utf8');
+      expect(source, relative).toContain('setLoading(true)');
+      expect(source, relative).toContain('loadError');
+      expect(source, relative).toContain("t('retry'");
+    }
+  });
+
+  it('distinguishes task 404 from retryable load errors and uses a localized catch-all route', () => {
+    const task = readFileSync(resolve(ROOT, 'pages/TaskExecute/index.tsx'), 'utf8');
+    const app = readFileSync(resolve(ROOT, 'app.tsx'), 'utf8');
+    expect(task).toContain('httpStatus(loadError) === 404');
+    expect(task).toContain("t('retry'");
+    expect(app).toContain('NotFoundPage');
+    expect(app).not.toContain('<Route path="*" element={<Navigate to="/tasks" replace />} />');
+  });
+
+  it('uses a localized photo fallback for native processing errors', () => {
+    const source = readFileSync(resolve(ROOT, 'components/inspection/PhotoCapture.tsx'), 'utf8');
+    expect(source).toContain("localizedError('photoUploadError', 'ui')");
+  });
+});

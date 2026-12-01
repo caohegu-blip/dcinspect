@@ -270,5 +270,8 @@
   "watermarkUnknown": "ไม่ทราบ",
   "watermarkNoLocation": "ไม่ได้รับตำแหน่ง",
   "watermarkCanvasError": "ไม่สามารถสร้างแคนวาสได้",
-  "watermarkGenerateError": "สร้างภาพลายน้ำไม่สำเร็จ"
+  "watermarkGenerateError": "สร้างภาพลายน้ำไม่สำเร็จ",
+  "notFoundTitle": "ไม่พบหน้า",
+  "notFoundDescription": "ไม่พบหน้าที่คุณต้องการ โปรดตรวจสอบที่อยู่หรือกลับไปยังรายการงาน",
+  "notFoundReturn": "กลับไปยังรายการงาน"
 }
