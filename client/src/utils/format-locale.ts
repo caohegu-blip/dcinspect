@@ -50,12 +50,18 @@ export function formatNumber(value: number, language: SupportedLocale, options?:
   return new Intl.NumberFormat(LOCALES[language], options).format(value);
 }
 
-export function statusTranslationKey(domain: 'task' | 'exception' | 'photoMode' | 'level' | 'resultType' | 'frequency', value: string): string {
-  const prefix: Record<typeof domain, string> = {
-    task: 'statusTask', exception: 'statusException', photoMode: 'photoMode',
-    level: 'level', resultType: 'resultType', frequency: 'frequency',
-  };
-  return `${prefix[domain]}${value.charAt(0).toUpperCase()}${value.slice(1)}`;
+export function formatRelativeDeadline(value: Date | string, language: SupportedLocale, now = new Date()): string {
+  const difference = new Date(value).getTime() - now.getTime();
+  const absolute = Math.abs(difference);
+  const minute = 60_000;
+  const hour = 60 * minute;
+  const day = 24 * hour;
+  const [amount, unit]: [number, Intl.RelativeTimeFormatUnit] = absolute < hour
+    ? [Math.round(difference / minute), 'minute']
+    : absolute < day
+      ? [Math.round(difference / hour), 'hour']
+      : [Math.round(difference / day), 'day'];
+  return new Intl.RelativeTimeFormat(LOCALES[language], { numeric: 'auto' }).format(amount, unit);
 }
 
 export function watermarkDate(value: Date, language: SupportedLocale): string {

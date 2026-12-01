@@ -20,7 +20,7 @@ const configLinks = [
 
 function Brand() {
   const { t } = useTranslation('ui');
-  return <div className="brand"><div className="brand-mark"><Activity size={20} /></div><div><div className="brand-title">{t('brand')}</div><div className="brand-sub">DC INSPECT OPS</div></div></div>;
+  return <div className="brand"><div className="brand-mark"><Activity size={20} /></div><div><div className="brand-title">{t('brand')}</div><div className="brand-sub">{t('brandSubtitle')}</div></div></div>;
 }
 function Links({ onNavigate }: { onNavigate?: () => void }) {
   const { t } = useTranslation('ui');

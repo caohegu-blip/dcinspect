@@ -8,6 +8,7 @@ import { useLocalizedField } from '@client/src/hooks/use-localized-field';
 import PhotoImg from '@client/src/components/inspection/PhotoImg';
 import PhotoZoomDialog from '@client/src/components/inspection/PhotoZoomDialog';
 import { applyWatermark } from '@client/src/utils/watermark';
+import { formatNumber } from '@client/src/utils/format-locale';
 
 interface PhotoCaptureProps {
   roomName: string;
@@ -104,7 +105,7 @@ const PhotoCapture: React.FC<PhotoCaptureProps> = ({ roomName, inspectorName, ph
         urls[index] = data.url;
       });
       onChange([...photos, ...urls]);
-      toast.success(t('photoUploadSuccess', { count: urls.length }));
+      toast.success(t('photoUploadSuccess', { count: formatNumber(urls.length, language) }));
     } catch (uploadError) {
       console.error('Watermarked photo upload failed', uploadError);
       toast.error(errorMessage(uploadError, localizedError('photoUploadError', 'ui')));
@@ -117,7 +118,7 @@ const PhotoCapture: React.FC<PhotoCaptureProps> = ({ roomName, inspectorName, ph
   return <div className="photo-capture">
     <input ref={inputRef} type="file" accept="image/*" capture="environment" multiple onChange={handleFiles} className="hidden" />
     <button type="button" className="btn btn-dark btn-sm" disabled={uploading} onClick={() => inputRef.current?.click()}>{uploading ? <Loader2 className="h-4 w-4 animate-spin" /> : <Camera className="h-4 w-4" />}{uploading ? t('photoUploading') : t('photoCapture')}</button>
-    {photos.length ? <div className="photo-row">{photos.map((url, index) => <div key={`${url}-${index}`} className="photo-item"><button type="button" aria-label={t('photoViewLarge', { number: index + 1 })} className="photo-open" onClick={() => setZoomUrl(url)}><PhotoImg url={url} alt={t('photoPatrolAlt', { number: index + 1 })} className="photo-open-image" /></button><button type="button" aria-label={t('photoDelete')} className="photo-remove" onClick={() => onChange(photos.filter((_, photoIndex) => photoIndex !== index))}><X className="h-3 w-3" /></button></div>)}</div> : null}
+    {photos.length ? <div className="photo-row">{photos.map((url, index) => <div key={`${url}-${index}`} className="photo-item"><button type="button" aria-label={t('photoViewLarge', { number: formatNumber(index + 1, language) })} className="photo-open" onClick={() => setZoomUrl(url)}><PhotoImg url={url} alt={t('photoPatrolAlt', { number: formatNumber(index + 1, language) })} className="photo-open-image" /></button><button type="button" aria-label={t('photoDelete')} className="photo-remove" onClick={() => onChange(photos.filter((_, photoIndex) => photoIndex !== index))}><X className="h-3 w-3" /></button></div>)}</div> : null}
     <PhotoZoomDialog url={zoomUrl} alt={t('photoPatrol')} onClose={() => setZoomUrl(null)} />
   </div>;
 };

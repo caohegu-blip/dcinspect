@@ -4,8 +4,8 @@ import {
   formatCompactDate,
   formatDateTime,
   formatNumber,
+  formatRelativeDeadline,
   formatWeekday,
-  statusTranslationKey,
 } from './format-locale';
 
 describe('localized display formatting', () => {
@@ -21,14 +21,15 @@ describe('localized display formatting', () => {
     expect(formatWeekday(date, 'th')).toBe('วันอังคาร');
   });
 
+  it('formats deadlines relatively for Chinese and Thai from a fixed Bangkok clock', () => {
+    const now = new Date('2026-12-01T03:00:00.000Z');
+    expect(formatRelativeDeadline('2026-12-01T05:00:00.000Z', 'zh', now)).toBe('2小时后');
+    expect(formatRelativeDeadline('2026-12-01T05:00:00.000Z', 'th', now)).toBe('ในอีก 2 ชั่วโมง');
+    expect(formatRelativeDeadline('2026-11-30T03:00:00.000Z', 'zh', now)).toBe('昨天');
+  });
+
   it('formats numbers with the selected locale', () => {
     expect(formatNumber(1234567.89, 'zh')).toBe('1,234,567.89');
     expect(formatNumber(1234567.89, 'th')).toBe('1,234,567.89');
-  });
-
-  it('maps business codes to translation keys rather than labels', () => {
-    expect(statusTranslationKey('task', 'pending')).toBe('statusTaskPending');
-    expect(statusTranslationKey('exception', 'closed')).toBe('statusExceptionClosed');
-    expect(statusTranslationKey('photoMode', 'required')).toBe('photoModeRequired');
   });
 });

@@ -21,6 +21,8 @@
   "inspector": "巡检员",
   "languageSwitch": "切换语言",
   "brand": "机房巡检",
+  "brandSubtitle": "机房巡检运维",
+  "loginFooter": "机房巡检系统 · 本地版",
   "loginDescription": "登录后查看你的任务和待处理异常。",
   "loadingLogin": "正在验证…",
   "demoAccount": "本地演示账号",
