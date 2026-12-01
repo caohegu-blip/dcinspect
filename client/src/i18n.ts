@@ -19,9 +19,32 @@ const resources = {
   th: { common: thCommon, ui: thUi, validation: thValidation, errors: thErrors },
 };
 
+export interface LocaleDetectionInput {
+  storage?: string | null;
+  cookie?: string;
+  navigatorLanguage?: string | null;
+}
+
+function validLocale(value?: string | null): SupportedLocale | undefined {
+  if (!value?.trim()) return undefined;
+  const normalized = normalizeLocale(value);
+  const base = value.toLowerCase().split(/[-_]/)[0];
+  return base === 'zh' || base === 'th' ? normalized : undefined;
+}
+
+function cookieLanguage(cookie: string): string | undefined {
+  return cookie.split(';').map((part) => part.trim().split('='))
+    .find(([key]) => key === LANGUAGE_COOKIE)?.[1];
+}
+
+export function resolveInitialLocale(input: LocaleDetectionInput): SupportedLocale {
+  return validLocale(input.storage) ?? validLocale(cookieLanguage(input.cookie ?? '')) ?? validLocale(input.navigatorLanguage) ?? 'zh';
+}
+
 function readLanguage(): SupportedLocale {
-  if (typeof localStorage !== 'undefined') return normalizeLocale(localStorage.getItem(LANGUAGE_STORAGE_KEY));
-  return 'zh';
+  let storage: string | null = null;
+  try { storage = typeof localStorage === 'undefined' ? null : localStorage.getItem(LANGUAGE_STORAGE_KEY); } catch { storage = null; }
+  return resolveInitialLocale({ storage, cookie: typeof document === 'undefined' ? '' : document.cookie, navigatorLanguage: typeof navigator === 'undefined' ? null : navigator.language });
 }
 
 function persistLanguage(language: SupportedLocale) {
@@ -29,7 +52,7 @@ function persistLanguage(language: SupportedLocale) {
   if (typeof document !== 'undefined') document.cookie = `${LANGUAGE_COOKIE}=${language}; path=/; max-age=31536000; SameSite=Lax`;
 }
 
-void i18n.use(LanguageDetector).use(initReactI18next).init({
+export const i18nReady = i18n.use(LanguageDetector).use(initReactI18next).init({
   resources,
   lng: readLanguage(),
   fallbackLng: 'zh',

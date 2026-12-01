@@ -1,14 +1,10 @@
 import axios from 'axios';
 import { normalizeLocale } from '@shared/locale';
+import type { LocalProfile } from '@shared/api.interface';
+export type { LocalProfile } from '@shared/api.interface';
+import { i18n } from '../i18n';
 
 export const SESSION_EVENT = 'dcinspect-auth-change';
-export interface LocalProfile {
-  id: string;
-  name: string;
-  username: string;
-  employeeId: string;
-  role: 'admin' | 'inspector';
-}
 export function clearSession() {
   localStorage.removeItem('dcinspect.accessToken');
   localStorage.removeItem('dcinspect.user');
@@ -17,7 +13,7 @@ export function clearSession() {
 export const axiosForBackend = axios.create({ baseURL: '/', timeout: 30000 });
 axiosForBackend.interceptors.request.use((config) => {
   const token = localStorage.getItem('dcinspect.accessToken');
-  const language = normalizeLocale(localStorage.getItem('dcinspect.language'));
+  const language = normalizeLocale(i18n.language);
   if (token) config.headers.Authorization = `Bearer ${token}`;
   config.headers['Accept-Language'] = language;
   return config;

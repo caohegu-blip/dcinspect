@@ -8,6 +8,15 @@ export type ExceptionLevel = 'normal' | 'important' | 'urgent';
 export type TaskStatus = 'pending' | 'completed' | 'overdue';
 export type ExceptionStatus = 'open' | 'processing' | 'checking' | 'closed';
 
+export interface LocalProfile {
+  id: string;
+  name: string;
+  nameTh?: string | null;
+  username: string;
+  employeeId: string;
+  role: 'admin' | 'inspector';
+}
+
 export interface MachineRoom {
   id: string;
   code: string;
@@ -19,6 +28,7 @@ export interface MachineRoom {
   lng: string | null;
   ownerId: string | null;
   ownerName: string | null;
+  ownerNameTh?: string | null;
   enabled: boolean;
   createdAt: string;
 }
@@ -35,6 +45,7 @@ export interface SaveRoomRequest {
   lng?: string;
   ownerId?: string;
   ownerName?: string;
+  ownerNameTh?: string;
   enabled?: boolean;
 }
 
@@ -90,6 +101,7 @@ export interface CheckTemplate {
   name: string;
   nameTh?: string | null;
   description: string | null;
+  descriptionTh?: string | null;
   itemIds: string[];
   enabled: boolean;
   createdAt: string;
@@ -114,6 +126,7 @@ export interface CheckPlan {
   roomNames: string[];
   templateId: string;
   templateName: string;
+  templateNameTh?: string | null;
   cronExpression: string;
   executorId: string;
   executorName: string;
@@ -165,11 +178,14 @@ export interface CheckTask {
   taskNo: string;
   planId: string | null;
   planName: string | null;
+  planNameTh?: string | null;
   roomId: string | null;
   roomName: string | null;
+  roomNameTh?: string | null;
   frequency: string | null;
   executorId: string;
   executorName: string | null;
+  executorNameTh?: string | null;
   plannedDate: string;
   deadline: string;
   status: TaskStatus;
@@ -207,19 +223,24 @@ export interface ExceptionOrder {
   taskId: string | null;
   taskNo: string | null;
   roomName: string | null;
+  roomNameTh?: string | null;
   itemName: string | null;
+  itemNameTh?: string | null;
   level: ExceptionLevel;
   description: string;
   photos: string[];
   reporterId: string;
   reporterName: string;
+  reporterNameTh?: string | null;
   handlerId: string | null;
   handlerName: string | null;
+  handlerNameTh?: string | null;
   handleNote: string | null;
   handlePhotos: string[];
   status: ExceptionStatus;
   acceptorId: string | null;
   acceptorName: string | null;
+  acceptorNameTh?: string | null;
   acceptNote: string | null;
   closedAt: string | null;
   createdAt: string;
@@ -230,6 +251,7 @@ export interface ExceptionListResponse {
 export interface DispatchExceptionRequest {
   handlerId: string;
   handlerName: string;
+  handlerNameTh?: string;
 }
 export interface HandleExceptionRequest {
   handleNote: string;

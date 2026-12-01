@@ -1,4 +1,6 @@
 import { describe, expect, it } from 'vitest';
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import zhCommon from './locales/zh/common.json';
 import thCommon from './locales/th/common.json';
 import zhUi from './locales/zh/ui.json';
@@ -29,5 +31,14 @@ describe('translation resources', () => {
       expect(String(zhValue).trim()).not.toBe('');
       expect(String(thValue).trim()).not.toBe('');
     }
+  });
+
+  it.each([
+    ['zh', 'common'], ['th', 'common'], ['zh', 'ui'], ['th', 'ui'],
+    ['zh', 'validation'], ['th', 'validation'], ['zh', 'errors'], ['th', 'errors'],
+  ])('%s/%s source has no duplicate object keys', (language, namespace) => {
+    const source = readFileSync(resolve(__dirname, 'locales', language, `${namespace}.json`), 'utf8');
+    const keys = [...source.matchAll(/^\s*"([^"\\]+)"\s*:/gm)].map((match) => match[1]);
+    expect(keys.length, `${language}/${namespace} contains duplicate keys`).toBe(new Set(keys).size);
   });
 });
