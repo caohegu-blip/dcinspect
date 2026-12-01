@@ -19,6 +19,11 @@ export class DispatchExceptionDto implements DispatchExceptionRequest {
   @IsString()
   @MaxLength(100)
   handlerName!: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(100)
+  handlerNameTh?: string;
 }
 
 export class HandleExceptionDto implements HandleExceptionRequest {

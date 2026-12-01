@@ -152,6 +152,7 @@ export class AuthService implements OnModuleInit {
         sub: user.id,
         username: user.username,
         name: user.name,
+        nameTh: user.nameTh,
         employeeId: user.employeeId,
         role: user.role,
       }),

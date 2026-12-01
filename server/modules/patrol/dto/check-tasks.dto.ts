@@ -19,6 +19,24 @@ class TaskCheckItemDto implements TaskCheckItem {
 
   @IsOptional()
   @IsString()
+  @MaxLength(100)
+  nameTh?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(32)
+  categoryTh?: string;
+
+  @IsOptional()
+  @IsString()
+  standardTh?: string;
+
+  @IsOptional()
+  @IsString()
+  methodTh?: string;
+
+  @IsOptional()
+  @IsString()
   @MaxLength(32)
   category!: string;
 

@@ -60,11 +60,14 @@ export class CheckTasksService {
       taskNo: row.taskNo,
       planId: row.planId,
       planName: row.planName,
+      planNameTh: row.planNameTh,
       roomId: row.roomId,
       roomName: row.roomName,
+      roomNameTh: row.roomNameTh,
       frequency: row.frequency,
       executorId: row.executorId,
       executorName: row.executorName,
+      executorNameTh: row.executorNameTh,
       plannedDate: row.plannedDate,
       deadline: row.deadline,
       status:
@@ -182,11 +185,14 @@ export class CheckTasksService {
 
     const items = await this.snapshotItems(plan.templateId);
     const roomRows = await this.db
-      .select({ id: rooms.id, name: rooms.name })
+      .select({ id: rooms.id, name: rooms.name, nameTh: rooms.nameTh })
       .from(rooms)
       .where(inArray(rooms.id, roomIds));
     const roomNameById = new Map<string, string>(
-      roomRows.map((r: { id: string; name: string }) => [r.id, r.name]),
+      roomRows.map((r: { id: string; name: string; nameTh: string | null }) => [r.id, r.name]),
+    );
+    const roomNameThById = new Map<string, string | null>(
+      roomRows.map((r: { id: string; name: string; nameTh: string | null }) => [r.id, r.nameTh]),
     );
     for (const roomId of roomIds) {
       if (!roomNameById.has(roomId)) {
@@ -201,12 +207,15 @@ export class CheckTasksService {
           taskNo: `T${stamp}${randomSuffix()}`,
           planId: plan.id,
           planName: plan.name,
+          planNameTh: plan.nameTh,
           roomId,
           roomName: roomNameById.get(roomId) ?? null,
+          roomNameTh: roomNameThById.get(roomId) ?? null,
           frequency: 'cron',
           periodKey: `${stamp}:${roomId}`,
           executorId: plan.executorId,
           executorName: plan.executorName,
+          executorNameTh: plan.executorNameTh,
           plannedDate: fire.format('YYYY-MM-DD'),
           deadline,
           status: 'pending',
@@ -277,9 +286,13 @@ export class CheckTasksService {
       (item: typeof checkItems.$inferSelect): TaskCheckItem => ({
         itemId: item.id,
         name: item.name,
+        nameTh: item.nameTh ?? undefined,
         category: item.category,
+        categoryTh: item.categoryTh ?? undefined,
         standard: item.standard ?? '',
+        standardTh: item.standardTh ?? undefined,
         method: item.method ?? '',
+        methodTh: item.methodTh ?? undefined,
         unit: item.unit ?? '',
         resultType: item.resultType,
         photoMode: item.photoMode,
@@ -308,6 +321,7 @@ export class CheckTasksService {
     id: string,
     userId: string,
     userName: string,
+    userNameTh: string | null | undefined,
     dto: SubmitTaskRequest,
   ): Promise<CheckTask> {
     const rows: TaskRow[] = await this.db
@@ -326,8 +340,8 @@ export class CheckTasksService {
       (item: TaskCheckItem) => item.result === 'abnormal',
     );
 
-    await this.db.transaction(async (tx) => {
-      const updated = await tx
+    this.db.transaction((tx) => {
+      const updated = tx
         .update(checkTasks)
         .set({
           items: dto.items,
@@ -337,24 +351,28 @@ export class CheckTasksService {
           updatedBy: userId,
         })
         .where(eq(checkTasks.id, id))
-        .returning({ id: checkTasks.id });
+        .returning({ id: checkTasks.id })
+        .all();
       if (updated.length === 0) {
         throw new ConflictException('任务已提交');
       }
       for (const item of abnormalItems) {
-        await tx.insert(exceptionOrders).values({
+        tx.insert(exceptionOrders).values({
           orderNo: `EX${compactTimestamp(now)}${randomSuffix()}`,
           taskId: task.id,
           taskNo: task.taskNo,
           roomName: task.roomName,
+          roomNameTh: task.roomNameTh,
           itemName: item.name,
+          itemNameTh: item.nameTh ?? null,
           level: item.exceptionLevel || 'normal',
           description: item.description,
           photos: item.photos,
           reporterId: userId,
           reporterName: userName,
+          reporterNameTh: userNameTh ?? null,
           status: 'open',
-        });
+        }).run();
       }
     });
     return this.getById(id);

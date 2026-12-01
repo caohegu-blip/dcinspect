@@ -33,7 +33,9 @@ export class ExceptionOrdersService {
       taskId: row.taskId,
       taskNo: row.taskNo,
       roomName: row.roomName,
+      roomNameTh: row.roomNameTh,
       itemName: row.itemName,
+      itemNameTh: row.itemNameTh,
       level:
         row.level === 'important' || row.level === 'urgent'
           ? row.level
@@ -42,8 +44,10 @@ export class ExceptionOrdersService {
       photos: row.photos as string[],
       reporterId: row.reporterId,
       reporterName: row.reporterName,
+      reporterNameTh: row.reporterNameTh,
       handlerId: row.handlerId,
       handlerName: row.handlerName,
+      handlerNameTh: row.handlerNameTh,
       handleNote: row.handleNote,
       handlePhotos: row.handlePhotos as string[],
       status:
@@ -54,6 +58,7 @@ export class ExceptionOrdersService {
           : 'open',
       acceptorId: row.acceptorId,
       acceptorName: row.acceptorName,
+      acceptorNameTh: row.acceptorNameTh,
       acceptNote: row.acceptNote,
       closedAt: row.closedAt ? row.closedAt : null,
       createdAt: row.createdAt,
@@ -118,6 +123,7 @@ export class ExceptionOrdersService {
         status: 'processing',
         handlerId: dto.handlerId,
         handlerName: dto.handlerName,
+        handlerNameTh: dto.handlerNameTh ?? null,
         updatedAt: new Date().toISOString(),
         updatedBy: userId,
       })
@@ -167,6 +173,7 @@ export class ExceptionOrdersService {
     id: string,
     userId: string,
     userName: string,
+    userNameTh: string | null | undefined,
     dto: { accepted: boolean; acceptNote?: string },
   ): Promise<ExceptionOrder> {
     await this.requireStatus(
@@ -178,6 +185,7 @@ export class ExceptionOrdersService {
       status: dto.accepted ? 'closed' : 'processing',
       acceptorId: userId,
       acceptorName: userName,
+      acceptorNameTh: userNameTh ?? null,
       acceptNote: dto.acceptNote ?? null,
       updatedAt: new Date().toISOString(),
       updatedBy: userId,

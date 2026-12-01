@@ -65,11 +65,12 @@ export class CheckTasksController {
     @Param('id') id: string,
     @Body() dto: SubmitTaskDto,
   ): Promise<CheckTask> {
-    const { id: userId, name: userName } = req.userContext;
+    const { id: userId, name: userName, nameTh: userNameTh } = req.userContext;
     return this.checkTasksService.submit(
       id,
       userId,
       userName || userId,
+      userNameTh,
       dto,
     );
   }

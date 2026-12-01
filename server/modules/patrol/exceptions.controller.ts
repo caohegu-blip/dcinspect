@@ -71,11 +71,12 @@ export class ExceptionsController {
     @Param('id') id: string,
     @Body() dto: AcceptExceptionDto,
   ): Promise<ExceptionOrder> {
-    const { id: userId, name: userName } = req.userContext;
+    const { id: userId, name: userName, nameTh: userNameTh } = req.userContext;
     return this.exceptionOrdersService.accept(
       id,
       userId,
       userName || userId,
+      userNameTh,
       dto,
     );
   }
