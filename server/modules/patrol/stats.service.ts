@@ -5,6 +5,19 @@ import {
   type LocalDatabase,
 } from '@server/database/database';
 import { checkTasks, exceptionOrders } from '@server/database/schema';
+
+type RoomAccumulator = RoomStat & {
+  latestTaskSnapshot: string | null;
+  hasTaskSnapshot: boolean;
+};
+
+function legacyRoomKey(roomName: string | null, roomNameTh: string | null): string {
+  return `legacy:${JSON.stringify([roomName ?? '', roomNameTh ?? ''])}`;
+}
+
+function roomKey(roomId: string | null, roomName: string | null, roomNameTh: string | null): string {
+  return roomId ? `room:${roomId}` : legacyRoomKey(roomName, roomNameTh);
+}
 import type {
   RoomStat,
   StatsOverview,
@@ -136,59 +149,75 @@ export class StatsService {
   private async buildByRoom(): Promise<RoomStat[]> {
     const taskRows = await this.db
       .select({
+        roomId: checkTasks.roomId,
         roomName: checkTasks.roomName,
         roomNameTh: checkTasks.roomNameTh,
+        latestTaskSnapshot: sql<string>`max(${checkTasks.createdAt})`,
         tasks: count(),
         completed:
           sql<number>`sum(case when ${checkTasks.status} = 'completed' then 1 else 0 end)`,
       })
       .from(checkTasks)
-      .groupBy(checkTasks.roomName, checkTasks.roomNameTh);
+      .groupBy(checkTasks.roomId, checkTasks.roomName, checkTasks.roomNameTh);
 
     const exceptionRows = await this.db
       .select({
+        roomId: checkTasks.roomId,
         roomName: exceptionOrders.roomName,
         roomNameTh: exceptionOrders.roomNameTh,
         exceptions: count(),
       })
       .from(exceptionOrders)
-      .groupBy(exceptionOrders.roomName, exceptionOrders.roomNameTh);
+      .leftJoin(checkTasks, eq(exceptionOrders.taskId, checkTasks.id))
+      .groupBy(checkTasks.roomId, exceptionOrders.roomName, exceptionOrders.roomNameTh);
 
-    const roomMap = new Map<string, RoomStat>();
+    const roomMap = new Map<string, RoomAccumulator>();
     for (const row of taskRows) {
-      const key = row.roomName ?? '';
+      const key = roomKey(row.roomId, row.roomName, row.roomNameTh);
       const prev = roomMap.get(key);
+      const snapshotAt = row.latestTaskSnapshot ?? '';
       if (prev) {
         prev.tasks += Number(row.tasks ?? 0);
         prev.completed += Number(row.completed ?? 0);
-        prev.roomNameTh ||= row.roomNameTh;
+        if (!prev.latestTaskSnapshot || snapshotAt > prev.latestTaskSnapshot) {
+          prev.roomName = row.roomName ?? '';
+          prev.roomNameTh = row.roomNameTh;
+          prev.latestTaskSnapshot = snapshotAt;
+        }
       } else {
         roomMap.set(key, {
-          roomName: key,
+          roomName: row.roomName ?? '',
           roomNameTh: row.roomNameTh,
           tasks: Number(row.tasks ?? 0),
           completed: Number(row.completed ?? 0),
           exceptions: 0,
+          latestTaskSnapshot: snapshotAt,
+          hasTaskSnapshot: true,
         });
       }
     }
     for (const row of exceptionRows) {
-      const key = row.roomName ?? '';
+      const key = roomKey(row.roomId, row.roomName, row.roomNameTh);
       const prev = roomMap.get(key);
       const exceptions = Number(row.exceptions ?? 0);
       if (prev) {
         prev.exceptions += exceptions;
-        prev.roomNameTh ||= row.roomNameTh;
+        if (!prev.hasTaskSnapshot) {
+          prev.roomName ||= row.roomName ?? '';
+          prev.roomNameTh ||= row.roomNameTh;
+        }
       } else {
         roomMap.set(key, {
-          roomName: key,
+          roomName: row.roomName ?? '',
           roomNameTh: row.roomNameTh,
           tasks: 0,
           completed: 0,
           exceptions,
+          latestTaskSnapshot: null,
+          hasTaskSnapshot: false,
         });
       }
     }
-    return Array.from(roomMap.values());
+    return Array.from(roomMap.values()).map(({ latestTaskSnapshot: _latest, hasTaskSnapshot: _hasTask, ...stat }) => stat);
   }
 }

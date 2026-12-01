@@ -20,6 +20,6 @@ export default function PhotoImg({ url, alt, className = '' }: { url: string; al
     return () => { live = false; };
   }, [url]);
   if (failed) return <div className={`image-fallback ${className}`} role="img" aria-label={t('photoLoadFailed', { ns: 'ui' })}><ImageOff size={20} /></div>;
-  if (!src) return <div className={`image-loading ${className}`} aria-busy="true" aria-label={t('loading', { ns: 'common' })} />;
+  if (!src) return <div className={`image-loading ${className}`} role="img" aria-busy="true" aria-label={alt} />;
   return <img src={src} alt={alt} className={className} />;
 }

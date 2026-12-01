@@ -34,9 +34,10 @@ describe('local SQLite patrol services', () => {
     const now = new Date().toISOString();
     const today = bangkokNow().format('YYYY-MM-DD');
     const roomId = randomUUID();
+    const taskId = randomUUID();
 
     database.db.insert(checkTasks).values({
-      id: randomUUID(),
+      id: taskId,
       taskNo: 'TASK-001',
       planId: randomUUID(),
       planName: '每日巡检',
@@ -59,8 +60,8 @@ describe('local SQLite patrol services', () => {
     database.db.insert(exceptionOrders).values({
       id: randomUUID(),
       orderNo: 'EX-001',
-      taskId: null,
-      taskNo: null,
+      taskId,
+      taskNo: 'TASK-001',
       roomName: '一号机房',
       roomNameTh: 'ห้องเครื่องหนึ่ง',
       itemName: '温湿度',
@@ -99,6 +100,125 @@ describe('local SQLite patrol services', () => {
       { roomName: '一号机房', roomNameTh: 'ห้องเครื่องหนึ่ง', tasks: 1, completed: 1, exceptions: 1 },
     ]);
 
+    database.close();
+  });
+
+  it('keeps different room ids separate when their Chinese names match', async () => {
+    const database = createLocalDatabase(':memory:');
+    const now = new Date().toISOString();
+    const today = bangkokNow().format('YYYY-MM-DD');
+    const firstRoomId = randomUUID();
+    const secondRoomId = randomUUID();
+    const firstTaskId = randomUUID();
+    const secondTaskId = randomUUID();
+
+    for (const task of [
+      { id: firstTaskId, roomId: firstRoomId, roomNameTh: 'ห้องหนึ่ง', taskNo: 'TASK-SAME-1' },
+      { id: secondTaskId, roomId: secondRoomId, roomNameTh: 'ห้องสอง', taskNo: 'TASK-SAME-2' },
+    ]) {
+      database.db.insert(checkTasks).values({
+        ...task,
+        planId: randomUUID(),
+        planName: '巡检计划',
+        roomName: '同名机房',
+        frequency: 'cron',
+        periodKey: `period:${task.roomId}`,
+        executorId: 'inspector-1',
+        executorName: '巡检员',
+        plannedDate: today,
+        deadline: now,
+        status: 'completed',
+        items: [],
+        submittedAt: now,
+        createdAt: now,
+        updatedAt: now,
+      }).run();
+      database.db.insert(exceptionOrders).values({
+        id: randomUUID(),
+        orderNo: `EX-${task.taskNo}`,
+        taskId: task.id,
+        taskNo: task.taskNo,
+        roomName: '同名机房',
+        roomNameTh: task.roomNameTh,
+        itemName: '温湿度',
+        level: 'normal',
+        description: '异常',
+        photos: [],
+        reporterId: 'inspector-1',
+        reporterName: '巡检员',
+        handlePhotos: [],
+        status: 'open',
+        createdAt: now,
+        updatedAt: now,
+      }).run();
+    }
+
+    const stats = await new StatsService(database.db).getStats();
+
+    expect(stats.byRoom).toHaveLength(2);
+    expect(stats.byRoom).toEqual(expect.arrayContaining([
+      { roomName: '同名机房', roomNameTh: 'ห้องหนึ่ง', tasks: 1, completed: 1, exceptions: 1 },
+      { roomName: '同名机房', roomNameTh: 'ห้องสอง', tasks: 1, completed: 1, exceptions: 1 },
+    ]));
+    database.close();
+  });
+
+  it('aggregates renamed Thai snapshots by room id and displays the latest task name', async () => {
+    const database = createLocalDatabase(':memory:');
+    const roomId = randomUUID();
+    const firstTaskId = randomUUID();
+    const oldCreatedAt = '2026-11-30T01:00:00.000Z';
+    const newCreatedAt = '2026-12-01T01:00:00.000Z';
+
+    for (const task of [
+      { id: firstTaskId, taskNo: 'TASK-OLD', roomNameTh: 'ชื่อห้องเดิม', status: 'completed', createdAt: oldCreatedAt },
+      { id: randomUUID(), taskNo: 'TASK-NEW', roomNameTh: 'ชื่อห้องใหม่', status: 'pending', createdAt: newCreatedAt },
+    ]) {
+      database.db.insert(checkTasks).values({
+        id: task.id,
+        taskNo: task.taskNo,
+        planId: randomUUID(),
+        planName: '巡检计划',
+        roomId,
+        roomName: '同一机房',
+        roomNameTh: task.roomNameTh,
+        frequency: 'cron',
+        periodKey: `period:${task.id}`,
+        executorId: 'inspector-1',
+        executorName: '巡检员',
+        plannedDate: '2026-12-01',
+        deadline: newCreatedAt,
+        status: task.status,
+        items: [],
+        submittedAt: task.status === 'completed' ? oldCreatedAt : null,
+        createdAt: task.createdAt,
+        updatedAt: task.createdAt,
+      }).run();
+    }
+    database.db.insert(exceptionOrders).values({
+      id: randomUUID(),
+      orderNo: 'EX-OLD-TASK',
+      taskId: firstTaskId,
+      taskNo: 'TASK-OLD',
+      roomName: '同一机房',
+      roomNameTh: 'ชื่อห้องเดิม',
+      itemName: '温湿度',
+      level: 'normal',
+      description: '异常',
+      photos: [],
+      reporterId: 'inspector-1',
+      reporterName: '巡检员',
+      handlePhotos: [],
+      status: 'open',
+      createdAt: newCreatedAt,
+      updatedAt: newCreatedAt,
+    }).run();
+
+    const stats = await new StatsService(database.db).getStats();
+
+    expect(stats.byRoom).toEqual([
+      { roomName: '同一机房', roomNameTh: 'ชื่อห้องใหม่', tasks: 2, completed: 1, exceptions: 1 },
+    ]);
     database.close();
   });
 
@@ -222,12 +342,12 @@ describe('local SQLite patrol services', () => {
     expect(accepted).toMatchObject({ handlerNameTh: 'ผู้รับผิดชอบ', acceptorNameTh: 'ผู้ตรวจรับ', handleNote: '整改原文', acceptNote: '验收原文' });
     database.close();
   });
-  it('accepts only one concurrent submission and uses task static snapshots', async () => {
+  it.each(['pending', 'overdue'] as const)('accepts only one concurrent submission for an initially %s task and creates one exception set', async (initialStatus) => {
     const database = createLocalDatabase(':memory:');
     const now = new Date().toISOString();
     const taskId = randomUUID();
     const staticItem = { itemId: 'item-1', name: '任务项目', nameTh: 'รายการงาน', category: '环境', categoryTh: 'สภาพแวดล้อม', standard: '任务标准', standardTh: 'มาตรฐานงาน', method: '任务方法', methodTh: 'วิธีงาน', unit: '', resultType: 'normal_abnormal', photoMode: 'none', photoCount: 0, exceptionLevel: 'urgent', sort: 1, result: '', value: '', description: '', photos: [], remark: '' };
-    database.db.insert(checkTasks).values({ id: taskId, taskNo: 'T-CONCURRENT', planId: null, planName: '计划', roomId: null, roomName: '机房', roomNameTh: 'ห้อง', frequency: 'cron', periodKey: `period:${taskId}`, executorId: 'executor', executorName: '执行人', plannedDate: '2026-12-01', deadline: now, status: 'pending', items: [staticItem], createdAt: now, updatedAt: now }).run();
+    database.db.insert(checkTasks).values({ id: taskId, taskNo: `T-CONCURRENT-${initialStatus}`, planId: null, planName: '计划', roomId: null, roomName: '机房', roomNameTh: 'ห้อง', frequency: 'cron', periodKey: `period:${taskId}`, executorId: 'executor', executorName: '执行人', plannedDate: '2026-12-01', deadline: now, status: initialStatus, items: [staticItem], createdAt: now, updatedAt: now }).run();
     const service = new CheckTasksService(database.db);
     const submitted = { ...staticItem, name: '伪造项目', nameTh: 'ปลอม', category: '伪造分类', categoryTh: 'ปลอม', result: 'abnormal', description: '操作者异常原文' };
     const results = await Promise.allSettled([
@@ -235,7 +355,9 @@ describe('local SQLite patrol services', () => {
       (service.submit as any)(taskId, 'reporter', '报告人', 'ผู้รายงาน', { items: [submitted] }),
     ]);
     expect(results.filter((result) => result.status === 'fulfilled')).toHaveLength(1);
-    expect(results.filter((result) => result.status === 'rejected')).toHaveLength(1);
+    const rejected = results.filter((result): result is PromiseRejectedResult => result.status === 'rejected');
+    expect(rejected).toHaveLength(1);
+    expect(rejected[0].reason).toMatchObject({ translationKey: 'errors.taskSubmitted', status: HttpStatus.CONFLICT });
     const task = await service.getById(taskId);
     expect(task.items[0]).toMatchObject({ name: '任务项目', nameTh: 'รายการงาน', category: '环境', categoryTh: 'สภาพแวดล้อม', result: 'abnormal' });
     const exceptions = database.db.select().from(exceptionOrders).all();
