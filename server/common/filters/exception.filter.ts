@@ -33,8 +33,14 @@ export class GlobalExceptionFilter implements ExceptionFilter {
       if (!error || typeof error !== 'object') return;
       const property = parent ? `${parent}.${error.property ?? ''}` : String(error.property ?? '');
       for (const [constraint, raw] of Object.entries(error.constraints ?? {})) {
-        const args = { field: property, value: error.value, ...((error.contexts?.[constraint] as object) ?? {}) };
-        const key = `validation.${constraint}`;
+        const rawText = String(raw);
+        const args: Record<string, unknown> = { field: property, value: error.value };
+        const max = rawText.match(/(?:max(?:imum)? length|length must not exceed|equal to)\D*(\d+)/i);
+        const min = rawText.match(/(?:at least|minimum size|\bmin\b)\s*(\d+)/i);
+        if (max) args.max = Number(max[1]);
+        if (min) args.min = Number(min[1]);
+        const keyConstraint = constraint === 'isUUID' ? 'isUuid' : constraint;
+        const key = `validation.${keyConstraint}`;
         const translated = String(this.i18n.translate(key, { lang: resolveRequestLocale(request), args, defaultValue: this.i18n.translate('validation.invalid', { lang: resolveRequestLocale(request), args }) }));
         output.push({ property, constraint, message: translated });
       }

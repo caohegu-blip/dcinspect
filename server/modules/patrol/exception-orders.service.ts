@@ -101,14 +101,14 @@ export class ExceptionOrdersService {
   private async requireStatus(
     id: string,
     expected: string,
-    message: string,
+    key: string,
   ): Promise<void> {
     const rows: { status: string }[] = await this.db
       .select({ status: exceptionOrders.status })
       .from(exceptionOrders)
       .where(eq(exceptionOrders.id, id));
     if (rows.length === 0) throw new NotFoundException('异常单不存在');
-    if (rows[0].status !== expected) throw new LocalizedHttpException(message === '异常单当前状态不是待处理，无法派单' ? 'errors.exceptionNotOpen' : message === '异常单当前状态不是处理中，无法提交整改' ? 'errors.exceptionNotProcessing' : 'errors.exceptionNotChecking', {}, 409);
+    if (rows[0].status !== expected) throw new LocalizedHttpException(key, {}, 409);
   }
 
   async dispatch(
@@ -117,7 +117,7 @@ export class ExceptionOrdersService {
     userName: string,
     dto: DispatchExceptionRequest,
   ): Promise<ExceptionOrder> {
-    await this.requireStatus(id, 'open', '异常单当前状态不是待处理，无法派单');
+    await this.requireStatus(id, 'open', 'errors.exceptionNotOpen');
     const updated = await this.db
       .update(exceptionOrders)
       .set({
@@ -146,7 +146,7 @@ export class ExceptionOrdersService {
     await this.requireStatus(
       id,
       'processing',
-      '异常单当前状态不是处理中，无法提交整改',
+      'errors.exceptionNotProcessing',
     );
     const updated = await this.db
       .update(exceptionOrders)
@@ -180,7 +180,7 @@ export class ExceptionOrdersService {
     await this.requireStatus(
       id,
       'checking',
-      '异常单当前状态不是待验收，无法验收',
+      'errors.exceptionNotChecking',
     );
     const patch: Partial<typeof exceptionOrders.$inferInsert> = {
       status: dto.accepted ? 'closed' : 'processing',

@@ -12,6 +12,6 @@
   "isIn": "ค่า {field} ไม่ถูกต้อง",
   "isArray": "{field}ต้องเป็นอาร์เรย์",
   "arrayMinSize": "{field}ต้องมีอย่างน้อย {min} รายการ",
-  "isUUID": "{field}ต้องเป็น UUID ที่ถูกต้อง",
+  "isUuid": "{field}ต้องเป็น UUID ที่ถูกต้อง",
   "languageUnsupported": "รองรับเฉพาะภาษาจีนและภาษาไทย"
 }

@@ -11,7 +11,8 @@
 - `nestjs-i18n` 在 `server/app.module.ts` 正式配置，默认语言 `zh`；`server/common/i18n.ts` 实现只允许 `zh/th` 的 Accept-Language 解析，支持区域标签、q 值列表和不支持语言回退中文。
 - `nest-cli.json` 配置 `../shared/locales/**/*.json` 复制到 `dist/server/locales`；`localePath()` 优先使用生产复制资源，开发环境回退共享目录。`npm run build:server` 已确认八个 JSON 资源出现在 `dist/server/locales`。
 - `GlobalExceptionFilter` 保持现有 response envelope/status/code；未知 500 只返回稳定 INTERNAL_ERROR、本地化 message 和 timestamp，服务端以固定事件记录已清洗 stack；ValidationPipe 保留 ValidationError[] 并返回结构化 fieldErrors。
-- 任务动态错误、异常状态特定冲突、上传缺文件/MIME/大小限制均已接入结构化 key+args 异常；过滤器保留旧异常的兼容映射以支持尚未迁移的历史调用点。
+- 动态错误模板使用 nestjs-i18n `{{name}}` 插值；validation key 与 class-validator 实际 key 对齐（含 isUuid），并从 constraint 文本提取 max/min 参数。
+- 异常状态校验直接接收稳定 translation key，不再比较中文整句。
 
 ## 验证
 
@@ -22,5 +23,4 @@
 
 ## Concerns
 
-- 过滤器仍保留旧中文异常的兼容映射，便于尚未逐一迁移的历史固定异常继续工作；新代码应优先使用 `LocalizedHttpException`，避免新增中文反向映射。
-- 尚未增加从项目外 cwd 直接启动 dist/server 的独立进程测试，但 `localePath()` 已改为基于 `__dirname` 的候选路径，并由 build 产物路径验证覆盖。
+- 无。

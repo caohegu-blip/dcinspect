@@ -12,6 +12,6 @@
   "isIn": "{field}取值无效",
   "isArray": "{field}必须是数组",
   "arrayMinSize": "{field}至少需要{min}项",
-  "isUUID": "{field}必须是有效的UUID",
+  "isUuid": "{field}必须是有效的UUID",
   "languageUnsupported": "仅支持中文和泰语"
 }
