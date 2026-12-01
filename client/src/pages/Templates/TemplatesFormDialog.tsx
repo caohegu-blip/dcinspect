@@ -3,7 +3,7 @@ import { Modal } from '@client/src/components/Modal';
 import { errorMessage } from '@client/src/api/http';
 import type { CheckItemDef, CheckTemplate, SaveTemplateRequest } from '@shared/api.interface';
 
-export default function TemplatesFormDialog({ open, initial, items, onOpenChange, onSubmit }: { open: boolean; initial: CheckTemplate | null; items: CheckItemDef[]; onOpenChange: (open: boolean) => void; onSubmit: (payload: SaveTemplateRequest) => Promise<void> }) {
+export default function TemplatesFormDialog({ open, initial, items, onOpenChange, onSubmit }: { open: boolean; initial: CheckTemplate | null; items: CheckItemDef[]; onOpenChange: (open: boolean) => void; onSubmit: (payload: Omit<SaveTemplateRequest, 'nameTh'> & { nameTh?: string }) => Promise<void> }) {
   const [name, setName] = useState(''); const [description, setDescription] = useState(''); const [ids, setIds] = useState<string[]>([]); const [busy, setBusy] = useState(false); const [error, setError] = useState('');
   useEffect(() => { if (open) { setName(initial?.name ?? ''); setDescription(initial?.description ?? ''); setIds(initial?.itemIds ?? []); setError(''); } }, [open, initial]);
   const groups = useMemo(() => { const map = new Map<string, CheckItemDef[]>(); for (const item of items) map.set(item.category, [...(map.get(item.category) ?? []), item]); return [...map.entries()]; }, [items]);

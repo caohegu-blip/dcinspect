@@ -90,47 +90,49 @@ export class AuthService implements OnModuleInit {
   }
 
   private seedPatrolData(): void {
-    const existing = this.db.select({ id: checkItems.id }).from(checkItems).limit(1).get();
-    if (existing) {
-      const names = ['อุณหภูมิและความชื้นห้องเซิร์ฟเวอร์', 'สถานะการทำงานของเครื่องปรับอากาศ', 'ระบบตรวจจับน้ำรั่ว', 'สถานะการทำงานของ UPS', 'สถานะตู้จ่ายไฟฟ้า', 'สถานะแบตเตอรี่', 'ระบบควบคุมการเข้าออก', 'กล้องวงจรปิด', 'อุปกรณ์ดับเพลิง', 'สถานะสวิตช์หลัก', 'ไฟแสดงสถานะลิงก์', 'การจัดสายภายในตู้แร็ก', 'สถานะเซิร์ฟเวอร์', 'สถานะอุปกรณ์จัดเก็บข้อมูล', 'ล็อกประตูตู้แร็ก', 'ความครบถ้วนของบันทึกตรวจสอบ', 'การจัดการแจ้งเตือน', 'ความสะอาดและสิ่งกีดขวาง', 'ระบบต่อลงดินและป้องกันไฟฟ้าสถิต', 'ไฟฉุกเฉิน'];
-      this.db.select().from(checkItems).all().filter((item) => item.id.startsWith('10000000-0000-4000-8000-')).slice(0, names.length).forEach((item, index) => { if (!item.nameTh) this.db.update(checkItems).set({ nameTh: names[index] }).where(eq(checkItems.id, item.id)).run(); });
-      return;
-    }
     const now = new Date().toISOString();
     const definitions = [
-      ['ENV-01', '机房温湿度', '环境', '温度 18–27℃，湿度 40–60%', '观察仪表'],
-      ['ENV-02', '空调运行状态', '环境', '空调运行正常、无告警', '观察面板'],
-      ['ENV-03', '漏水检测', '环境', '无漏水告警', '检查探头'],
-      ['PWR-01', 'UPS 运行状态', '供配电', 'UPS 无告警，旁路正常', '观察面板'],
-      ['PWR-02', '配电柜状态', '供配电', '指示灯正常、无异味', '巡视检查'],
-      ['PWR-03', '电池组状态', '供配电', '电压正常、无鼓包', '巡视检查'],
-      ['SEC-01', '门禁系统', '安防', '门禁可正常开闭', '测试门禁'],
-      ['SEC-02', '视频监控', '安防', '摄像头在线、画面清晰', '查看监控'],
-      ['SEC-03', '消防设备', '安防', '无消防告警', '检查面板'],
-      ['NET-01', '核心交换机状态', '网络', '设备在线、无红灯', '观察面板'],
-      ['NET-02', '链路指示灯', '网络', '链路指示正常', '巡视检查'],
-      ['NET-03', '机柜走线', '网络', '走线整齐，无松脱', '巡视检查'],
-      ['SRV-01', '服务器运行状态', '服务器', '无硬件告警', '观察面板'],
-      ['SRV-02', '存储设备状态', '服务器', '无硬件告警', '观察面板'],
-      ['SRV-03', '机柜门锁', '服务器', '柜门关闭且上锁', '巡视检查'],
-      ['OPS-01', '巡检记录完整性', '运维', '上一轮记录完整', '检查记录'],
-      ['OPS-02', '告警信息处理', '运维', '无未处理紧急告警', '检查系统'],
-      ['OPS-03', '卫生与障碍物', '运维', '通道畅通、环境整洁', '巡视检查'],
-      ['SAFE-01', '接地与静电防护', '安全', '接地标识完整', '巡视检查'],
-      ['SAFE-02', '应急照明', '安全', '应急照明正常', '现场测试'],
+      ['ENV-01', '机房温湿度', '环境', '温度 18–27℃，湿度 40–60%', '观察仪表', 'อุณหภูมิและความชื้นห้องเซิร์ฟเวอร์'],
+      ['ENV-02', '空调运行状态', '环境', '空调运行正常、无告警', '观察面板', 'สถานะการทำงานของเครื่องปรับอากาศ'],
+      ['ENV-03', '漏水检测', '环境', '无漏水告警', '检查探头', 'ระบบตรวจจับน้ำรั่ว'],
+      ['PWR-01', 'UPS 运行状态', '供配电', 'UPS 无告警，旁路正常', '观察面板', 'สถานะการทำงานของ UPS'],
+      ['PWR-02', '配电柜状态', '供配电', '指示灯正常、无异味', '巡视检查', 'สถานะตู้จ่ายไฟฟ้า'],
+      ['PWR-03', '电池组状态', '供配电', '电压正常、无鼓包', '巡视检查', 'สถานะแบตเตอรี่'],
+      ['SEC-01', '门禁系统', '安防', '门禁可正常开闭', '测试门禁', 'ระบบควบคุมการเข้าออก'],
+      ['SEC-02', '视频监控', '安防', '摄像头在线、画面清晰', '查看监控', 'กล้องวงจรปิด'],
+      ['SEC-03', '消防设备', '安防', '无消防告警', '检查面板', 'อุปกรณ์ดับเพลิง'],
+      ['NET-01', '核心交换机状态', '网络', '设备在线、无红灯', '观察面板', 'สถานะสวิตช์หลัก'],
+      ['NET-02', '链路指示灯', '网络', '链路指示正常', '巡视检查', 'ไฟแสดงสถานะลิงก์'],
+      ['NET-03', '机柜走线', '网络', '走线整齐，无松脱', '巡视检查', 'การจัดสายภายในตู้แร็ก'],
+      ['SRV-01', '服务器运行状态', '服务器', '无硬件告警', '观察面板', 'สถานะเซิร์ฟเวอร์'],
+      ['SRV-02', '存储设备状态', '服务器', '无硬件告警', '观察面板', 'สถานะอุปกรณ์จัดเก็บข้อมูล'],
+      ['SRV-03', '机柜门锁', '服务器', '柜门关闭且上锁', '巡视检查', 'ล็อกประตูตู้แร็ก'],
+      ['OPS-01', '巡检记录完整性', '运维', '上一轮记录完整', '检查记录', 'ความครบถ้วนของบันทึกตรวจสอบ'],
+      ['OPS-02', '告警信息处理', '运维', '无未处理紧急告警', '检查系统', 'การจัดการแจ้งเตือน'],
+      ['OPS-03', '卫生与障碍物', '运维', '通道畅通、环境整洁', '巡视检查', 'ความสะอาดและสิ่งกีดขวาง'],
+      ['SAFE-01', '接地与静电防护', '安全', '接地标识完整', '巡视检查', 'ระบบต่อลงดินและป้องกันไฟฟ้าสถิต'],
+      ['SAFE-02', '应急照明', '安全', '应急照明正常', '现场测试', 'ไฟฉุกเฉิน'],
     ];
-    const itemIds = definitions.map((_, index) => `10000000-0000-4000-8000-${String(index + 1).padStart(12, '0')}`);
-    const thaiNames = ['อุณหภูมิและความชื้นห้องเซิร์ฟเวอร์', 'สถานะการทำงานของเครื่องปรับอากาศ', 'ระบบตรวจจับน้ำรั่ว', 'สถานะการทำงานของ UPS', 'สถานะตู้จ่ายไฟฟ้า', 'สถานะแบตเตอรี่', 'ระบบควบคุมการเข้าออก', 'กล้องวงจรปิด', 'อุปกรณ์ดับเพลิง', 'สถานะสวิตช์หลัก', 'ไฟแสดงสถานะลิงก์', 'การจัดสายภายในตู้แร็ก', 'สถานะเซิร์ฟเวอร์', 'สถานะอุปกรณ์จัดเก็บข้อมูล', 'ล็อกประตูตู้แร็ก', 'ความครบถ้วนของบันทึกตรวจสอบ', 'การจัดการแจ้งเตือน', 'ความสะอาดและสิ่งกีดขวาง', 'ระบบต่อลงดินและป้องกันไฟฟ้าสถิต', 'ไฟฉุกเฉิน'];
-    const thaiCategories: Record<string, string> = { '环境': 'สภาพแวดล้อม', '供配电': 'ระบบจ่ายไฟ', '安防': 'ความปลอดภัย', '网络': 'เครือข่าย', '服务器': 'เซิร์ฟเวอร์', '运维': 'ปฏิบัติการ', '安全': 'ความปลอดภัย' };
-    this.db.insert(checkItems).values(definitions.map(([code, name, category, standard, method], index) => ({
-      id: itemIds[index], code, name, nameTh: thaiNames[index], category, categoryTh: thaiCategories[category], standard, standardTh: 'ตรวจสอบตามมาตรฐานที่กำหนด', method, methodTh: 'ตรวจสอบหน้างาน', resultType: 'normal_abnormal', required: true,
-      photoMode: index === 0 ? 'required' : 'none', photoCount: 1, exceptionLevel: index < 3 ? 'important' : 'normal', sort: index + 1, enabled: true, createdAt: now, updatedAt: now,
-    }))).run();
+    const categoryTh: Record<string, string> = { '环境': 'สภาพแวดล้อม', '供配电': 'ระบบจ่ายไฟ', '安防': 'ความปลอดภัย', '网络': 'เครือข่าย', '服务器': 'เซิร์ฟเวอร์', '运维': 'ปฏิบัติการ', '安全': 'ความปลอดภัย' };
+    const itemIds = definitions.map((definition) => `10000000-0000-4000-8000-${String(definitions.indexOf(definition) + 1).padStart(12, '0')}`);
+    definitions.forEach(([code, name, category, standard, method, nameTh], index) => {
+      const existing = this.db.select().from(checkItems).where(eq(checkItems.code, code)).get();
+      const values = { nameTh, categoryTh: categoryTh[category], standardTh: 'ตรวจสอบตามมาตรฐานที่กำหนด', methodTh: 'ตรวจสอบหน้างาน' };
+      if (!existing) this.db.insert(checkItems).values({ id: itemIds[index], code, name, nameTh, category, categoryTh: values.categoryTh, standard, standardTh: values.standardTh, method, methodTh: values.methodTh, resultType: 'normal_abnormal', required: true, photoMode: index === 0 ? 'required' : 'none', photoCount: 1, exceptionLevel: index < 3 ? 'important' : 'normal', sort: index + 1, enabled: true, createdAt: now, updatedAt: now }).run();
+      else this.db.update(checkItems).set({ nameTh: existing.nameTh ?? values.nameTh, categoryTh: existing.categoryTh ?? values.categoryTh, standardTh: existing.standardTh ?? values.standardTh, methodTh: existing.methodTh ?? values.methodTh }).where(eq(checkItems.id, existing.id)).run();
+    });
     const roomId = '20000000-0000-4000-8000-000000000001';
     const templateId = '30000000-0000-4000-8000-000000000001';
-    this.db.insert(rooms).values({ id: roomId, code: 'TH-DC-01', name: '泰国主机房', nameTh: 'ห้องเซิร์ฟเวอร์หลักประเทศไทย', address: '泰国曼谷', addressTh: 'กรุงเทพมหานคร ประเทศไทย', enabled: true, createdAt: now, updatedAt: now }).run();
-    this.db.insert(checkTemplates).values({ id: templateId, name: '标准机房日常巡检', nameTh: 'แบบตรวจสอบห้องเซิร์ฟเวอร์ประจำวันมาตรฐาน', description: '本地初始化模板', descriptionTh: 'เทมเพลตเริ่มต้นสำหรับการตรวจสอบประจำวัน', itemIds, enabled: true, createdAt: now, updatedAt: now }).run();
-    this.db.insert(checkPlans).values({ id: '40000000-0000-4000-8000-000000000001', name: '每日机房巡检', nameTh: 'การตรวจสอบห้องเซิร์ฟเวอร์ประจำวัน', templateId, executorId: '00000000-0000-4000-8000-000000000002', executorName: '本地巡检员', executorNameTh: 'ผู้ตรวจสอบท้องถิ่น', deadlineHours: 2, enabled: true, roomIds: [roomId], cronExpression: '0 9 * * *', createdAt: now, updatedAt: now }).run();
+    const planId = '40000000-0000-4000-8000-000000000001';
+    const room = this.db.select().from(rooms).where(eq(rooms.id, roomId)).get();
+    if (!room) this.db.insert(rooms).values({ id: roomId, code: 'TH-DC-01', name: '泰国主机房', nameTh: 'ห้องเซิร์ฟเวอร์หลักประเทศไทย', address: '泰国曼谷', addressTh: 'กรุงเทพมหานคร ประเทศไทย', enabled: true, createdAt: now, updatedAt: now }).run();
+    else this.db.update(rooms).set({ nameTh: room.nameTh ?? 'ห้องเซิร์ฟเวอร์หลักประเทศไทย', addressTh: room.addressTh ?? 'กรุงเทพมหานคร ประเทศไทย', ownerNameTh: room.ownerNameTh }).where(eq(rooms.id, roomId)).run();
+    const template = this.db.select().from(checkTemplates).where(eq(checkTemplates.id, templateId)).get();
+    if (!template) this.db.insert(checkTemplates).values({ id: templateId, name: '标准机房日常巡检', nameTh: 'แบบตรวจสอบห้องเซิร์ฟเวอร์ประจำวันมาตรฐาน', description: '本地初始化模板', descriptionTh: 'เทมเพลตเริ่มต้นสำหรับการตรวจสอบประจำวัน', itemIds, enabled: true, createdAt: now, updatedAt: now }).run();
+    else this.db.update(checkTemplates).set({ nameTh: template.nameTh ?? 'แบบตรวจสอบห้องเซิร์ฟเวอร์ประจำวันมาตรฐาน', descriptionTh: template.descriptionTh ?? 'เทมเพลตเริ่มต้นสำหรับการตรวจสอบประจำวัน' }).where(eq(checkTemplates.id, templateId)).run();
+    const plan = this.db.select().from(checkPlans).where(eq(checkPlans.id, planId)).get();
+    if (!plan) this.db.insert(checkPlans).values({ id: planId, name: '每日机房巡检', nameTh: 'การตรวจสอบห้องเซิร์ฟเวอร์ประจำวัน', templateId, executorId: '00000000-0000-4000-8000-000000000002', executorName: '本地巡检员', executorNameTh: 'ผู้ตรวจสอบท้องถิ่น', deadlineHours: 2, enabled: true, roomIds: [roomId], cronExpression: '0 9 * * *', createdAt: now, updatedAt: now }).run();
+    else this.db.update(checkPlans).set({ nameTh: plan.nameTh ?? 'การตรวจสอบห้องเซิร์ฟเวอร์ประจำวัน', executorNameTh: plan.executorNameTh ?? 'ผู้ตรวจสอบท้องถิ่น' }).where(eq(checkPlans.id, planId)).run();
   }
 
   async login(username: string, password: string): Promise<LoginResult> {

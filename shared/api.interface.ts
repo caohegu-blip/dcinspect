@@ -38,7 +38,7 @@ export interface RoomListResponse {
 export interface SaveRoomRequest {
   code: string;
   name: string;
-  nameTh?: string;
+  nameTh: string;
   address?: string;
   addressTh?: string;
   lat?: string;
@@ -77,7 +77,7 @@ export interface CheckItemListResponse {
 export interface SaveCheckItemRequest {
   code: string;
   name: string;
-  nameTh?: string;
+  nameTh: string;
   category: string;
   categoryTh?: string;
   standard?: string;
@@ -111,7 +111,7 @@ export interface TemplateListResponse {
 }
 export interface SaveTemplateRequest {
   name: string;
-  nameTh?: string;
+  nameTh: string;
   description?: string;
   descriptionTh?: string;
   itemIds: string[];
@@ -141,7 +141,7 @@ export interface PlanListResponse {
 }
 export interface SavePlanRequest {
   name: string;
-  nameTh?: string | null;
+  nameTh: string;
   roomIds: string[];
   templateId: string;
   cronExpression: string;

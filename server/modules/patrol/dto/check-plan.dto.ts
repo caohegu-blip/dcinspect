@@ -1,7 +1,7 @@
 import { ArrayMinSize, IsArray, IsBoolean, IsInt, IsNotEmpty, IsOptional, IsString, IsUUID, MaxLength } from 'class-validator';
 import type { SavePlanRequest } from '@shared/api.interface';
 export class SavePlanDto implements SavePlanRequest {
-  @IsString() @MaxLength(100) name!: string; @IsString() @IsNotEmpty() @MaxLength(100) nameTh!: string; @IsArray() @ArrayMinSize(1) @IsUUID(undefined, { each: true }) roomIds!: string[]; @IsUUID() templateId!: string;
+  @IsString() @IsNotEmpty() @MaxLength(100) name!: string; @IsString() @IsNotEmpty() @MaxLength(100) nameTh!: string; @IsArray() @ArrayMinSize(1) @IsUUID(undefined, { each: true }) roomIds!: string[]; @IsUUID() templateId!: string;
   @IsString() @MaxLength(64) cronExpression!: string; @IsString() @MaxLength(64) executorId!: string; @IsString() @MaxLength(100) executorName!: string; @IsOptional() @IsString() @MaxLength(100) executorNameTh?: string; @IsInt() deadlineHours!: number; @IsOptional() @IsBoolean() enabled?: boolean;
 }
 export class UpdatePlanDto {

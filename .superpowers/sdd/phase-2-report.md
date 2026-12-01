@@ -52,7 +52,50 @@ npm run type:check
 
 结果：server/client 均通过。
 
+
+## 审查修复证据（14d031e 后）
+
+针对 `.superpowers/sdd/phase-2-review.md` 的 Important 1-4 和 Minor 5：
+
+### RED
+
+```text
+npm test -- --run server/modules/patrol/local-sqlite.services.spec.ts
+```
+
+新增断言先失败：计划返回缺少 `executorNameTh`；DTO 空中文名称校验缺失。另一次测试编辑初期暴露了测试文件结构错误，修复后继续得到预期断言 RED。
+
+### GREEN
+
+- `CheckPlansService.toPlanRow()` 返回 `executorNameTh`。
+- 默认种子改为按固定 code/ID 逐条处理；20 个点检项分别补齐 `nameTh/categoryTh/standardTh/methodTh`，默认房间、模板、计划分别只补空泰语字段，重复执行不覆盖非空值，也不因任意已有点检项而跳过缺失默认记录。
+- 四个 create DTO 的中文和泰语主要名称均增加 `IsString + IsNotEmpty`；四个 `Save*Request.nameTh` 改为必填，update 类型保持可选。
+- 增加真实文件数据库上的 `ensureDefaultAccounts()` 两次执行、重开数据库、20 项完整补种、自定义泰语保留和默认关联数据测试。
+- 增加两机房逆序 room ID 映射、`templateNameTh`、`executorNameTh` 回归断言。
+
+## 修复后验证
+
+```text
+npm test -- --run server/modules/auth/auth.service.spec.ts server/modules/patrol/local-sqlite.services.spec.ts
+```
+
+2 个测试文件、7 个测试通过。
+
+```text
+npm test
+```
+
+17 个测试文件、47 个测试通过。
+
+```text
+npm run type:check
+```
+
+server/client 均通过。
+
 `git diff --check` 通过。
+
+注意：为保持现有未迁移表单页面的类型检查可通过，四个表单组件只放宽了回调 payload 的本地兼容类型，没有改动页面 UI 或业务逻辑；后续阶段应补齐双语表单字段。
 
 ## Concerns
 

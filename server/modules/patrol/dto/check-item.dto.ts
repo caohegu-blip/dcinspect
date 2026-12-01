@@ -2,7 +2,7 @@ import { IsBoolean, IsInt, IsNotEmpty, IsOptional, IsString, MaxLength } from 'c
 import type { SaveCheckItemRequest } from '@shared/api.interface';
 
 export class SaveCheckItemDto implements SaveCheckItemRequest {
-  @IsString() @MaxLength(50) code!: string; @IsString() @MaxLength(100) name!: string; @IsString() @IsNotEmpty() @MaxLength(100) nameTh!: string;
+  @IsString() @MaxLength(50) code!: string; @IsString() @IsNotEmpty() @MaxLength(100) name!: string; @IsString() @IsNotEmpty() @MaxLength(100) nameTh!: string;
   @IsString() @MaxLength(32) category!: string; @IsOptional() @IsString() @MaxLength(100) categoryTh?: string;
   @IsOptional() @IsString() @MaxLength(255) standard?: string; @IsOptional() @IsString() @MaxLength(255) standardTh?: string;
   @IsOptional() @IsString() @MaxLength(64) method?: string; @IsOptional() @IsString() @MaxLength(64) methodTh?: string;

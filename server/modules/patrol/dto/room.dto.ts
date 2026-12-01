@@ -3,7 +3,7 @@ import type { SaveRoomRequest } from '@shared/api.interface';
 
 export class SaveRoomDto implements SaveRoomRequest {
   @IsString() @MaxLength(50) code!: string;
-  @IsString() @MaxLength(100) name!: string;
+  @IsString() @IsNotEmpty() @MaxLength(100) name!: string;
   @IsString() @IsNotEmpty() @MaxLength(100) nameTh!: string;
   @IsOptional() @IsString() @MaxLength(255) address?: string;
   @IsOptional() @IsString() @MaxLength(255) addressTh?: string;

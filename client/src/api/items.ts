@@ -5,13 +5,15 @@ import type {
   SaveCheckItemRequest,
 } from '@shared/api.interface';
 
+type ClientSaveCheckItemRequest = Omit<SaveCheckItemRequest, 'nameTh'> & { nameTh?: string };
+
 export async function listCheckItems(): Promise<CheckItemDef[]> {
   const res = await axiosForBackend.get<CheckItemListResponse>('/api/items');
   return res.data.items;
 }
 
 export async function createCheckItem(
-  payload: SaveCheckItemRequest,
+  payload: ClientSaveCheckItemRequest,
 ): Promise<CheckItemDef> {
   const res = await axiosForBackend.post<CheckItemDef>('/api/items', payload);
   return res.data;

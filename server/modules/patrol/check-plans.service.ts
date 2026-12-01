@@ -58,6 +58,7 @@ export class CheckPlansService {
       cronExpression: row.cronExpression,
       executorId: row.executorId,
       executorName: row.executorName,
+      executorNameTh: row.executorNameTh,
       deadlineHours: row.deadlineHours,
       enabled: row.enabled,
       createdAt: row.createdAt,

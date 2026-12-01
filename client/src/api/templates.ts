@@ -5,6 +5,8 @@ import type {
   TemplateListResponse,
 } from '@shared/api.interface';
 
+type ClientSaveTemplateRequest = Omit<SaveTemplateRequest, 'nameTh'> & { nameTh?: string };
+
 export async function listTemplates(): Promise<CheckTemplate[]> {
   const res = await axiosForBackend.get<TemplateListResponse>('/api/templates');
   return res.data.items;
@@ -16,7 +18,7 @@ export async function getTemplate(id: string): Promise<CheckTemplate> {
 }
 
 export async function createTemplate(
-  payload: SaveTemplateRequest,
+  payload: ClientSaveTemplateRequest,
 ): Promise<CheckTemplate> {
   const res = await axiosForBackend.post<CheckTemplate>('/api/templates', payload);
   return res.data;

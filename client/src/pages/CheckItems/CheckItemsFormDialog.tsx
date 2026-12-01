@@ -4,7 +4,7 @@ import { errorMessage } from '@client/src/api/http';
 import type { CheckItemDef, ExceptionLevel, ItemResultType, PhotoMode, SaveCheckItemRequest } from '@shared/api.interface';
 
 const categories = ['环境', '供电', '空调', '消防', '安防', '网络', '服务器', '布线', '机柜'];
-export default function CheckItemsFormDialog({ open, initial, onOpenChange, onSubmit }: { open: boolean; initial: CheckItemDef | null; onOpenChange: (open: boolean) => void; onSubmit: (payload: SaveCheckItemRequest) => Promise<void> }) {
+export default function CheckItemsFormDialog({ open, initial, onOpenChange, onSubmit }: { open: boolean; initial: CheckItemDef | null; onOpenChange: (open: boolean) => void; onSubmit: (payload: Omit<SaveCheckItemRequest, 'nameTh'> & { nameTh?: string }) => Promise<void> }) {
   const empty = { code: '', name: '', category: '环境', standard: '', method: '目视', resultType: 'normal_abnormal' as ItemResultType, unit: '', minValue: '', maxValue: '', required: true, photoMode: 'none' as PhotoMode, photoCount: '1', exceptionLevel: 'normal' as ExceptionLevel, sort: '0' };
   const [form, setForm] = useState(empty); const [busy, setBusy] = useState(false); const [error, setError] = useState('');
   useEffect(() => { if (open) { setForm(initial ? { code: initial.code, name: initial.name, category: initial.category, standard: initial.standard ?? '', method: initial.method ?? '', resultType: initial.resultType, unit: initial.unit ?? '', minValue: initial.minValue ?? '', maxValue: initial.maxValue ?? '', required: initial.required, photoMode: initial.photoMode, photoCount: String(initial.photoCount), exceptionLevel: initial.exceptionLevel, sort: String(initial.sort) } : empty); setError(''); } }, [open, initial]);

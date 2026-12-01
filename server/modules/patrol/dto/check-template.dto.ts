@@ -1,7 +1,7 @@
 import { IsArray, IsBoolean, IsNotEmpty, IsOptional, IsString, IsUUID, MaxLength } from 'class-validator';
 import type { SaveTemplateRequest } from '@shared/api.interface';
 export class SaveTemplateDto implements SaveTemplateRequest {
-  @IsString() @MaxLength(100) name!: string; @IsString() @IsNotEmpty() @MaxLength(100) nameTh!: string;
+  @IsString() @IsNotEmpty() @MaxLength(100) name!: string; @IsString() @IsNotEmpty() @MaxLength(100) nameTh!: string;
   @IsOptional() @IsString() @MaxLength(1000) description?: string; @IsOptional() @IsString() @MaxLength(1000) descriptionTh?: string;
   @IsArray() @IsUUID('all', { each: true }) itemIds!: string[]; @IsOptional() @IsBoolean() enabled?: boolean;
 }

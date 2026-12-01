@@ -4,7 +4,7 @@ import { errorMessage, listLocalUsers, type LocalProfile } from '@client/src/api
 import type { CheckPlan, CheckTemplate, MachineRoom, SavePlanRequest } from '@shared/api.interface';
 import { isValidCronExpression } from '@shared/cron';
 
-export default function PlansFormDialog({ open, initial, rooms, templates, onOpenChange, onSubmit }: { open: boolean; initial: CheckPlan | null; rooms: MachineRoom[]; templates: CheckTemplate[]; onOpenChange: (open: boolean) => void; onSubmit: (payload: SavePlanRequest) => Promise<void> }) {
+export default function PlansFormDialog({ open, initial, rooms, templates, onOpenChange, onSubmit }: { open: boolean; initial: CheckPlan | null; rooms: MachineRoom[]; templates: CheckTemplate[]; onOpenChange: (open: boolean) => void; onSubmit: (payload: Omit<SavePlanRequest, 'nameTh'> & { nameTh?: string }) => Promise<void> }) {
   const [users, setUsers] = useState<LocalProfile[]>([]); const [busy, setBusy] = useState(false); const [error, setError] = useState('');
   const [form, setForm] = useState({ name: '', roomIds: [] as string[], templateId: '', cronExpression: '0 9 * * *', executorId: '', deadlineHours: '2' });
   useEffect(() => { if (open) { setForm({ name: initial?.name ?? '', roomIds: initial?.roomIds ?? [], templateId: initial?.templateId ?? '', cronExpression: initial?.cronExpression ?? '0 9 * * *', executorId: initial?.executorId ?? '', deadlineHours: String(initial?.deadlineHours ?? 2) }); setError(''); void listLocalUsers().then((data) => setUsers(data.filter((user) => user.role === 'inspector' || user.role === 'admin'))).catch(() => setUsers([])); } }, [open, initial]);

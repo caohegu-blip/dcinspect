@@ -3,7 +3,7 @@ import { Modal } from '@client/src/components/Modal';
 import { errorMessage, listLocalUsers, type LocalProfile } from '@client/src/api/http';
 import type { MachineRoom, SaveRoomRequest } from '@shared/api.interface';
 
-export default function RoomsFormDialog({ open, initial, onOpenChange, onSubmit }: { open: boolean; initial: MachineRoom | null; onOpenChange: (open: boolean) => void; onSubmit: (payload: SaveRoomRequest) => Promise<void> }) {
+export default function RoomsFormDialog({ open, initial, onOpenChange, onSubmit }: { open: boolean; initial: MachineRoom | null; onOpenChange: (open: boolean) => void; onSubmit: (payload: Omit<SaveRoomRequest, 'nameTh'> & { nameTh?: string }) => Promise<void> }) {
   const [users, setUsers] = useState<LocalProfile[]>([]); const [busy, setBusy] = useState(false); const [error, setError] = useState('');
   const [form, setForm] = useState({ code: '', name: '', address: '', lat: '', lng: '', ownerId: '' });
   useEffect(() => { if (open) { setForm({ code: initial?.code ?? '', name: initial?.name ?? '', address: initial?.address ?? '', lat: initial?.lat ?? '', lng: initial?.lng ?? '', ownerId: initial?.ownerId ?? '' }); setError(''); void listLocalUsers().then(setUsers).catch(() => setUsers([])); } }, [open, initial]);
