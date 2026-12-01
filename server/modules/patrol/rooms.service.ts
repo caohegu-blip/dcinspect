@@ -1,0 +1,110 @@
+import {
+  BadRequestException,
+  ConflictException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
+import { Inject } from '@nestjs/common';
+import { desc, eq } from 'drizzle-orm';
+import {
+  LOCAL_DATABASE,
+  type LocalDatabase,
+} from '@server/database/database';
+import { checkPlans, rooms } from '@server/database/schema';
+import type {
+  MachineRoom,
+  SaveRoomRequest,
+} from '@shared/api.interface';
+
+type RoomRow = typeof rooms.$inferSelect;
+
+@Injectable()
+export class RoomsService {
+  constructor(
+    @Inject(LOCAL_DATABASE) private readonly db: LocalDatabase,
+  ) {}
+
+  private toRoom(row: RoomRow): MachineRoom {
+    return {
+      id: row.id,
+      code: row.code,
+      name: row.name,
+      address: row.address,
+      lat: row.lat,
+      lng: row.lng,
+      ownerId: row.ownerId,
+      ownerName: row.ownerName,
+      enabled: row.enabled,
+      createdAt: row.createdAt,
+    };
+  }
+
+  async list(): Promise<MachineRoom[]> {
+    const rows: RoomRow[] = await this.db
+      .select()
+      .from(rooms)
+      .orderBy(desc(rooms.createdAt));
+    return rows.map((row: RoomRow) => this.toRoom(row));
+  }
+
+  async create(dto: SaveRoomRequest): Promise<MachineRoom> {
+    const values: typeof rooms.$inferInsert = {
+      code: dto.code,
+      name: dto.name,
+      address: dto.address ?? null,
+      lat: dto.lat ?? null,
+      lng: dto.lng ?? null,
+      ownerId: dto.ownerId ?? null,
+      ownerName: dto.ownerName ?? null,
+      enabled: dto.enabled ?? true,
+    };
+    const rows: RoomRow[] = await this.db
+      .insert(rooms)
+      .values(values)
+      .returning();
+    return this.toRoom(rows[0]);
+  }
+
+  async update(
+    id: string,
+    userId: string,
+    dto: Partial<SaveRoomRequest>,
+  ): Promise<MachineRoom> {
+    const patch: Partial<typeof rooms.$inferInsert> = {};
+    if (dto.code !== undefined) patch.code = dto.code;
+    if (dto.name !== undefined) patch.name = dto.name;
+    if (dto.address !== undefined) patch.address = dto.address;
+    if (dto.lat !== undefined) patch.lat = dto.lat;
+    if (dto.lng !== undefined) patch.lng = dto.lng;
+    if (dto.ownerId !== undefined) patch.ownerId = dto.ownerId;
+    if (dto.ownerName !== undefined) patch.ownerName = dto.ownerName;
+    if (dto.enabled !== undefined) patch.enabled = dto.enabled;
+    if (Object.keys(patch).length === 0) {
+      throw new BadRequestException('未提供可更新字段');
+    }
+    patch.updatedAt = new Date().toISOString();
+    patch.updatedBy = userId;
+    const rows: RoomRow[] = await this.db
+      .update(rooms)
+      .set(patch)
+      .where(eq(rooms.id, id))
+      .returning();
+    if (rows.length === 0) throw new NotFoundException('机房不存在');
+    return this.toRoom(rows[0]);
+  }
+
+  async remove(id: string): Promise<void> {
+    const referenced = (await this.db
+      .select({ roomIds: checkPlans.roomIds })
+      .from(checkPlans))
+      .some((plan) => plan.roomIds.includes(id));
+    if (referenced) {
+      throw new ConflictException('该机房已被巡检计划引用，无法删除');
+    }
+    const rows = await this.db
+      .delete(rooms)
+      .where(eq(rooms.id, id))
+      .returning({ id: rooms.id });
+    if (rows.length === 0) throw new NotFoundException('机房不存在');
+  }
+}

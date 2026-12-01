@@ -1,0 +1,188 @@
+import {
+  BadRequestException,
+  Inject,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
+import { desc, eq, inArray } from 'drizzle-orm';
+import {
+  LOCAL_DATABASE,
+  type LocalDatabase,
+} from '@server/database/database';
+import { checkPlans, checkTemplates, rooms } from '@server/database/schema';
+import { isValidCronExpression } from '@shared/cron';
+import type {
+  CheckPlan,
+  SavePlanRequest,
+} from '@shared/api.interface';
+
+type PlanRow = typeof checkPlans.$inferSelect;
+
+@Injectable()
+export class CheckPlansService {
+  constructor(
+    @Inject(LOCAL_DATABASE) private readonly db: LocalDatabase,
+  ) {}
+
+  private planRoomIds(row: PlanRow): string[] {
+    return (row.roomIds as string[]).filter(
+      (id: string) => typeof id === 'string' && id.length > 0,
+    );
+  }
+
+  private validateCron(expression: string): void {
+    if (!isValidCronExpression(expression)) {
+      throw new BadRequestException(
+        'Cron 表达式不合法，需为五段式「分 时 日 月 周」，如 0 9 * * *',
+      );
+    }
+  }
+
+  private toPlanRow(
+    row: PlanRow,
+    roomNames: string[],
+    templateName: string,
+  ): CheckPlan {
+    return {
+      id: row.id,
+      name: row.name,
+      roomIds: this.planRoomIds(row),
+      roomNames,
+      templateId: row.templateId,
+      templateName,
+      cronExpression: row.cronExpression,
+      executorId: row.executorId,
+      executorName: row.executorName,
+      deadlineHours: row.deadlineHours,
+      enabled: row.enabled,
+      createdAt: row.createdAt,
+    };
+  }
+
+  private async buildPlan(row: PlanRow): Promise<CheckPlan> {
+    const roomIds = this.planRoomIds(row);
+    const roomRows = await this.db
+      .select({ id: rooms.id, name: rooms.name })
+      .from(rooms)
+      .where(inArray(rooms.id, roomIds));
+    const templateRows = await this.db
+      .select({ name: checkTemplates.name })
+      .from(checkTemplates)
+      .where(eq(checkTemplates.id, row.templateId));
+    const roomNameById = new Map<string, string>(
+      roomRows.map((r: { id: string; name: string }) => [r.id, r.name]),
+    );
+    const roomNames = roomIds
+      .filter((id: string) => roomNameById.has(id))
+      .map((id: string) => roomNameById.get(id) ?? '');
+    return this.toPlanRow(row, roomNames, templateRows[0]?.name ?? '');
+  }
+
+  async list(): Promise<CheckPlan[]> {
+    const rows: PlanRow[] = await this.db
+      .select()
+      .from(checkPlans)
+      .orderBy(desc(checkPlans.createdAt));
+    if (rows.length === 0) return [];
+    const roomIds: string[] = [
+      ...new Set(rows.flatMap((row: PlanRow) => this.planRoomIds(row))),
+    ];
+    const templateIds: string[] = [
+      ...new Set(rows.map((row: PlanRow) => row.templateId)),
+    ];
+    const roomRows =
+      roomIds.length > 0
+        ? await this.db
+            .select({ id: rooms.id, name: rooms.name })
+            .from(rooms)
+            .where(inArray(rooms.id, roomIds))
+        : [];
+    const templateRows = await this.db
+      .select({ id: checkTemplates.id, name: checkTemplates.name })
+      .from(checkTemplates)
+      .where(inArray(checkTemplates.id, templateIds));
+    const roomNameById = new Map<string, string>(
+      roomRows.map((r: { id: string; name: string }) => [r.id, r.name]),
+    );
+    const templateNameById = new Map<string, string>(
+      templateRows.map((r: { id: string; name: string }) => [r.id, r.name]),
+    );
+    return rows.map(
+      (row: PlanRow): CheckPlan =>
+        this.toPlanRow(
+          row,
+          this.planRoomIds(row)
+            .filter((id: string) => roomNameById.has(id))
+            .map((id: string) => roomNameById.get(id) ?? ''),
+          templateNameById.get(row.templateId) ?? '',
+        ),
+    );
+  }
+
+  async create(dto: SavePlanRequest): Promise<CheckPlan> {
+    this.validateCron(dto.cronExpression);
+    const values: typeof checkPlans.$inferInsert = {
+      name: dto.name,
+      roomIds: dto.roomIds,
+      templateId: dto.templateId,
+      executorId: dto.executorId,
+      executorName: dto.executorName,
+      cronExpression: dto.cronExpression.trim(),
+      deadlineHours: dto.deadlineHours,
+      enabled: dto.enabled ?? true,
+    };
+    const rows: PlanRow[] = await this.db
+      .insert(checkPlans)
+      .values(values)
+      .returning();
+    return this.buildPlan(rows[0]);
+  }
+
+  async update(
+    id: string,
+    userId: string,
+    dto: Partial<SavePlanRequest>,
+  ): Promise<CheckPlan> {
+    const patch: Partial<typeof checkPlans.$inferInsert> = {};
+    if (dto.name !== undefined) patch.name = dto.name;
+    if (dto.roomIds !== undefined) {
+      if (dto.roomIds.length === 0) {
+        throw new BadRequestException('至少关联一个机房');
+      }
+      patch.roomIds = dto.roomIds;
+    }
+    if (dto.templateId !== undefined) patch.templateId = dto.templateId;
+    if (dto.cronExpression !== undefined) {
+      this.validateCron(dto.cronExpression);
+      patch.cronExpression = dto.cronExpression.trim();
+    }
+    if (dto.executorId !== undefined) patch.executorId = dto.executorId;
+    if (dto.executorName !== undefined) {
+      patch.executorName = dto.executorName;
+    }
+    if (dto.deadlineHours !== undefined) {
+      patch.deadlineHours = dto.deadlineHours;
+    }
+    if (dto.enabled !== undefined) patch.enabled = dto.enabled;
+    if (Object.keys(patch).length === 0) {
+      throw new BadRequestException('未提供可更新字段');
+    }
+    patch.updatedAt = new Date().toISOString();
+    patch.updatedBy = userId;
+    const rows: PlanRow[] = await this.db
+      .update(checkPlans)
+      .set(patch)
+      .where(eq(checkPlans.id, id))
+      .returning();
+    if (rows.length === 0) throw new NotFoundException('巡检计划不存在');
+    return this.buildPlan(rows[0]);
+  }
+
+  async remove(id: string): Promise<void> {
+    const rows = await this.db
+      .delete(checkPlans)
+      .where(eq(checkPlans.id, id))
+      .returning({ id: checkPlans.id });
+    if (rows.length === 0) throw new NotFoundException('巡检计划不存在');
+  }
+}

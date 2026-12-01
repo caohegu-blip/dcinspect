@@ -1,0 +1,380 @@
+import {
+  BadRequestException,
+  ConflictException,
+  Inject,
+  Injectable,
+  Logger,
+  NotFoundException,
+} from '@nestjs/common';
+import { and, asc, count, desc, eq, gte, inArray, lt } from 'drizzle-orm';
+import type { SQL } from 'drizzle-orm';
+import {
+  LOCAL_DATABASE,
+  type LocalDatabase,
+} from '@server/database/database';
+import {
+  checkItems,
+  checkPlans,
+  checkTasks,
+  checkTemplates,
+  exceptionOrders,
+  rooms,
+} from '@server/database/schema';
+import type {
+  CheckTask,
+  GenerateTasksResponse,
+  SubmitTaskRequest,
+  TaskCheckItem,
+  TaskListQuery,
+  TaskListResponse,
+  TaskStatus,
+} from '@shared/api.interface';
+import {
+  compactTimestamp,
+  randomSuffix,
+  bangkokNow,
+} from './patrol-time';
+import type { Dayjs } from 'dayjs';
+
+type TaskRow = typeof checkTasks.$inferSelect;
+type PlanRow = typeof checkPlans.$inferSelect;
+
+const UUID_RE =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+const DAY_MS = 24 * 60 * 60 * 1000;
+const bangkokDayStart = (dateStr: string): string =>
+  new Date(`${dateStr}T00:00:00+07:00`).toISOString();
+
+@Injectable()
+export class CheckTasksService {
+  private readonly logger = new Logger(CheckTasksService.name);
+
+  constructor(
+    @Inject(LOCAL_DATABASE) private readonly db: LocalDatabase,
+  ) {}
+
+  private toTask(row: TaskRow): CheckTask {
+    return {
+      id: row.id,
+      taskNo: row.taskNo,
+      planId: row.planId,
+      planName: row.planName,
+      roomId: row.roomId,
+      roomName: row.roomName,
+      frequency: row.frequency,
+      executorId: row.executorId,
+      executorName: row.executorName,
+      plannedDate: row.plannedDate,
+      deadline: row.deadline,
+      status:
+        row.status === 'completed' || row.status === 'overdue'
+          ? row.status
+          : 'pending',
+      items: row.items,
+      submittedAt: row.submittedAt ? row.submittedAt : null,
+      createdAt: row.createdAt,
+    };
+  }
+
+  async list(query: TaskListQuery): Promise<TaskListResponse> {
+    let taskStatus: TaskStatus | undefined;
+    if (query.status !== undefined) {
+      if (
+        query.status !== 'pending' &&
+        query.status !== 'completed' &&
+        query.status !== 'overdue'
+      ) {
+        throw new BadRequestException('无效的任务状态筛选值');
+      }
+      taskStatus = query.status;
+    }
+    if (query.roomId !== undefined && !UUID_RE.test(query.roomId)) {
+      throw new BadRequestException('无效的机房筛选值');
+    }
+
+    const conditions: SQL[] = [];
+    if (taskStatus) {
+      conditions.push(eq(checkTasks.status, taskStatus));
+    }
+    if (query.roomId) {
+      conditions.push(eq(checkTasks.roomId, query.roomId));
+    }
+    if (query.submittedFrom !== undefined) {
+      if (!DATE_RE.test(query.submittedFrom)) {
+        throw new BadRequestException('提交时间起始日期格式应为 YYYY-MM-DD');
+      }
+      conditions.push(
+        gte(checkTasks.submittedAt, bangkokDayStart(query.submittedFrom)),
+      );
+    }
+    if (query.submittedTo !== undefined) {
+      if (!DATE_RE.test(query.submittedTo)) {
+        throw new BadRequestException('提交时间结束日期格式应为 YYYY-MM-DD');
+      }
+      conditions.push(
+        lt(
+          checkTasks.submittedAt,
+          new Date(new Date(bangkokDayStart(query.submittedTo)).getTime() + DAY_MS).toISOString(),
+        ),
+      );
+    }
+
+    const page = Math.max(Math.trunc(query.page ?? 1) || 1, 1);
+    const pageSize = Math.min(
+      Math.max(Math.trunc(query.pageSize ?? 10) || 10, 1),
+      50,
+    );
+    const where = conditions.length > 0 ? and(...conditions) : undefined;
+
+    const countRows: { count: number }[] = await this.db
+      .select({ count: count() })
+      .from(checkTasks)
+      .where(where);
+    const rows: TaskRow[] = await this.db
+      .select()
+      .from(checkTasks)
+      .where(where)
+      .orderBy(desc(checkTasks.createdAt))
+      .limit(pageSize)
+      .offset((page - 1) * pageSize);
+    return {
+      items: rows.map((row: TaskRow) => this.toTask(row)),
+      total: countRows[0]?.count ?? 0,
+      page,
+      pageSize,
+    };
+  }
+
+  async getById(id: string): Promise<CheckTask> {
+    const rows: TaskRow[] = await this.db
+      .select()
+      .from(checkTasks)
+      .where(eq(checkTasks.id, id));
+    if (rows.length === 0) throw new NotFoundException('任务不存在');
+    return this.toTask(rows[0]);
+  }
+
+  async listEnabledPlans(): Promise<PlanRow[]> {
+    return this.db.select().from(checkPlans).where(eq(checkPlans.enabled, true));
+  }
+
+  async generateForPlan(planId: string, fireTime?: Dayjs): Promise<number> {
+    const planRows: PlanRow[] = await this.db
+      .select()
+      .from(checkPlans)
+      .where(eq(checkPlans.id, planId));
+    if (planRows.length === 0) throw new NotFoundException('巡检计划不存在');
+    const plan = planRows[0];
+    const roomIds = (plan.roomIds as string[]).filter(
+      (id: string) => typeof id === 'string' && id.length > 0,
+    );
+    if (roomIds.length === 0) {
+      throw new BadRequestException('计划未关联机房，无法生成任务');
+    }
+
+    const fire = (fireTime ?? bangkokNow()).second(0).millisecond(0);
+    /* 手动生成按天去重（每天每机房一个）；自动生成按触发时刻分钟去重 */
+    const stamp = fireTime
+      ? compactTimestamp(fire)
+      : `M${fire.format('YYYYMMDD')}`;
+    const deadline = fire.add(plan.deadlineHours, 'hour').toISOString();
+
+    const items = await this.snapshotItems(plan.templateId);
+    const roomRows = await this.db
+      .select({ id: rooms.id, name: rooms.name })
+      .from(rooms)
+      .where(inArray(rooms.id, roomIds));
+    const roomNameById = new Map<string, string>(
+      roomRows.map((r: { id: string; name: string }) => [r.id, r.name]),
+    );
+    for (const roomId of roomIds) {
+      if (!roomNameById.has(roomId)) {
+        this.logger.warn(`机房 ${roomId} 不存在，跳过该机房任务`);
+      }
+    }
+
+    const insertValues: Array<typeof checkTasks.$inferInsert> = roomIds
+      .filter((roomId: string) => roomNameById.has(roomId))
+      .map(
+        (roomId: string): typeof checkTasks.$inferInsert => ({
+          taskNo: `T${stamp}${randomSuffix()}`,
+          planId: plan.id,
+          planName: plan.name,
+          roomId,
+          roomName: roomNameById.get(roomId) ?? null,
+          frequency: 'cron',
+          periodKey: `${stamp}:${roomId}`,
+          executorId: plan.executorId,
+          executorName: plan.executorName,
+          plannedDate: fire.format('YYYY-MM-DD'),
+          deadline,
+          status: 'pending',
+          items,
+        }),
+      );
+    if (insertValues.length === 0) {
+      this.logger.warn(`计划 ${plan.name} 无有效机房，未生成任务`);
+      return 0;
+    }
+
+    const inserted = await this.db
+      .insert(checkTasks)
+      .values(insertValues)
+      .onConflictDoNothing({
+        target: [checkTasks.planId, checkTasks.periodKey],
+      })
+      .returning({ id: checkTasks.id });
+    this.logger.log(
+      `计划 ${plan.name} 周期 ${stamp} 生成任务 ${inserted.length} 个`,
+    );
+    return inserted.length;
+  }
+
+  async generateAll(): Promise<GenerateTasksResponse> {
+    const plans = await this.listEnabledPlans();
+    let created = 0;
+    for (const plan of plans) {
+      try {
+        created += await this.generateForPlan(plan.id);
+      } catch (error) {
+        this.logger.error(
+          `计划 ${plan.id} 生成任务失败`,
+          error instanceof Error ? error.stack : String(error),
+        );
+      }
+    }
+    return { created };
+  }
+
+  private async snapshotItems(templateId: string): Promise<TaskCheckItem[]> {
+    const templateRows = await this.db
+      .select({ itemIds: checkTemplates.itemIds })
+      .from(checkTemplates)
+      .where(eq(checkTemplates.id, templateId));
+    if (templateRows.length === 0) {
+      this.logger.warn(`模板 ${templateId} 不存在，任务点检项为空`);
+      return [];
+    }
+    const itemIds = (templateRows[0].itemIds as string[]).filter(
+      (itemId: string) => typeof itemId === 'string',
+    );
+    if (itemIds.length === 0) {
+      this.logger.warn(`模板 ${templateId} 未配置点检项，任务点检项为空`);
+      return [];
+    }
+    const itemRows = await this.db
+      .select()
+      .from(checkItems)
+      .where(inArray(checkItems.id, itemIds))
+      .orderBy(asc(checkItems.sort));
+    if (itemRows.length < itemIds.length) {
+      this.logger.warn(
+        `模板 ${templateId} 有 ${itemIds.length - itemRows.length} 个点检项不存在`,
+      );
+    }
+    return itemRows.map(
+      (item: typeof checkItems.$inferSelect): TaskCheckItem => ({
+        itemId: item.id,
+        name: item.name,
+        category: item.category,
+        standard: item.standard ?? '',
+        method: item.method ?? '',
+        unit: item.unit ?? '',
+        resultType: item.resultType,
+        photoMode: item.photoMode,
+        photoCount: item.photoCount,
+        exceptionLevel: item.exceptionLevel,
+        sort: item.sort,
+        result: '',
+        value: '',
+        description: '',
+        photos: [],
+        remark: '',
+      }),
+    );
+  }
+
+  async markOverdueTasks(): Promise<number> {
+    const updated = await this.db
+      .update(checkTasks)
+      .set({ status: 'overdue', updatedAt: new Date().toISOString() })
+      .where(and(eq(checkTasks.status, 'pending'), lt(checkTasks.deadline, new Date().toISOString())))
+      .returning({ id: checkTasks.id });
+    return updated.length;
+  }
+
+  async submit(
+    id: string,
+    userId: string,
+    userName: string,
+    dto: SubmitTaskRequest,
+  ): Promise<CheckTask> {
+    const rows: TaskRow[] = await this.db
+      .select()
+      .from(checkTasks)
+      .where(eq(checkTasks.id, id));
+    if (rows.length === 0) throw new NotFoundException('任务不存在');
+    const task = rows[0];
+    if (task.status === 'completed') {
+      throw new ConflictException('任务已提交');
+    }
+    this.validateSubmission(dto.items);
+
+    const now = bangkokNow();
+    const abnormalItems = dto.items.filter(
+      (item: TaskCheckItem) => item.result === 'abnormal',
+    );
+
+    await this.db.transaction(async (tx) => {
+      const updated = await tx
+        .update(checkTasks)
+        .set({
+          items: dto.items,
+          status: 'completed',
+          submittedAt: new Date().toISOString(),
+          updatedAt: new Date().toISOString(),
+          updatedBy: userId,
+        })
+        .where(eq(checkTasks.id, id))
+        .returning({ id: checkTasks.id });
+      if (updated.length === 0) {
+        throw new ConflictException('任务已提交');
+      }
+      for (const item of abnormalItems) {
+        await tx.insert(exceptionOrders).values({
+          orderNo: `EX${compactTimestamp(now)}${randomSuffix()}`,
+          taskId: task.id,
+          taskNo: task.taskNo,
+          roomName: task.roomName,
+          itemName: item.name,
+          level: item.exceptionLevel || 'normal',
+          description: item.description,
+          photos: item.photos,
+          reporterId: userId,
+          reporterName: userName,
+          status: 'open',
+        });
+      }
+    });
+    return this.getById(id);
+  }
+
+  private validateSubmission(items: TaskCheckItem[]): void {
+    for (const item of items) {
+      if (item.photoMode === 'required') {
+        if (!item.result) {
+          throw new BadRequestException(`点检项「${item.name}」必须填写检查结果`);
+        }
+        if (!Array.isArray(item.photos) || item.photos.length === 0) {
+          throw new BadRequestException(`点检项「${item.name}」必须上传照片`);
+        }
+      }
+      if (item.result === 'abnormal' && !item.description) {
+        throw new BadRequestException(
+          `点检项「${item.name}」结果为异常，必须填写异常描述`,
+        );
+      }
+    }
+  }
+}

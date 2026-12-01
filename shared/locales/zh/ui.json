@@ -1,0 +1,22 @@
+{
+  "login": "登录",
+  "logout": "退出登录",
+  "username": "用户名",
+  "password": "密码",
+  "signIn": "进入巡检工作台",
+  "signInAndViewTasks": "登录并查看任务",
+  "verifying": "正在验证…",
+  "taskCenter": "任务中心",
+  "exceptionCenter": "异常中心",
+  "overview": "运行概览",
+  "rooms": "机房资产",
+  "items": "点检项目",
+  "templates": "检查模板",
+  "plans": "巡检计划",
+  "workbench": "工作台",
+  "assetConfig": "资产配置",
+  "online": "本地控制台在线",
+  "admin": "系统管理员",
+  "inspector": "巡检员",
+  "languageSwitch": "切换语言"
+}

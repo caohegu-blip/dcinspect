@@ -1,0 +1,76 @@
+import {
+  Body,
+  Controller,
+  Get,
+  Param,
+  Post,
+  Query,
+  Req,
+} from '@nestjs/common';
+import { CanRole, NeedLogin } from '../auth/auth.decorators';
+import type { Request } from 'express';
+import { CheckTasksService } from './check-tasks.service';
+import { SubmitTaskDto } from './dto/check-tasks.dto';
+import type {
+  CheckTask,
+  GenerateTasksResponse,
+  TaskListQuery,
+  TaskListResponse,
+} from '@shared/api.interface';
+
+@Controller('api/tasks')
+export class CheckTasksController {
+  constructor(private readonly checkTasksService: CheckTasksService) {}
+
+  @Get()
+  async list(
+    @Query() query: Record<string, string | undefined>,
+  ): Promise<TaskListResponse> {
+    const params: TaskListQuery = {
+      status: query.status,
+      roomId: query.roomId,
+      submittedFrom: query.submittedFrom,
+      submittedTo: query.submittedTo,
+      page: query.page !== undefined ? Number(query.page) : undefined,
+      pageSize: query.pageSize !== undefined ? Number(query.pageSize) : undefined,
+    };
+    return this.checkTasksService.list(params);
+  }
+
+  @Get(':id')
+  async getById(@Param('id') id: string): Promise<CheckTask> {
+    return this.checkTasksService.getById(id);
+  }
+
+  @NeedLogin()
+  @CanRole(['admin'])
+  @Post('generate')
+  async generateAll(): Promise<GenerateTasksResponse> {
+    return this.checkTasksService.generateAll();
+  }
+
+  @NeedLogin()
+  @CanRole(['admin'])
+  @Post('generate/:planId')
+  async generateForPlan(
+    @Param('planId') planId: string,
+  ): Promise<GenerateTasksResponse> {
+    return { created: await this.checkTasksService.generateForPlan(planId) };
+  }
+
+  @NeedLogin()
+  @Post(':id/submit')
+  async submit(
+    @Req() req: Request,
+    @Param('id') id: string,
+    @Body() dto: SubmitTaskDto,
+  ): Promise<CheckTask> {
+    const { id: userId, name: userName } = req.userContext;
+    return this.checkTasksService.submit(
+      id,
+      userId,
+      userName || userId,
+      dto,
+    );
+  }
+}

@@ -1,0 +1,8 @@
+{
+  "required": "กรุณากรอกข้อมูลนี้",
+  "invalid": "กรุณากรอกข้อมูลที่ถูกต้อง",
+  "usernameRequired": "กรุณากรอกชื่อผู้ใช้",
+  "passwordRequired": "กรุณากรอกรหัสผ่าน",
+  "nameRequired": "กรุณากรอกชื่อ",
+  "languageUnsupported": "รองรับเฉพาะภาษาจีนและภาษาไทย"
+}
