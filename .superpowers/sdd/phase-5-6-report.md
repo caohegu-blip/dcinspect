@@ -61,7 +61,7 @@ Thai 业务字段为空时统一通过 `useLocalizedField` / `localizedField` �
 
 ## 验证结果
 
-- 针对性 localization 测试：通过（5 files / 23 tests）；
+- 针对性 localization 测试：通过（5 files / 25 tests）；
 - 完整 `npm test`：通过（23 files / 120 tests）；
 - `npm run type:check`：通过（server + client）；
 - `npm run eslint`：通过；
