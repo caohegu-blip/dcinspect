@@ -28,14 +28,21 @@ Tests 6 passed | 2 failed
 
 ## GREEN/验证证据
 
-- `npm test -- server/modules/patrol/local-sqlite.services.spec.ts`：7 tests passed。
-- `npm test`：17 test files / 50 tests passed。
-- `npm run type:check`：server/client 均通过。
-- `git diff --check`：通过；仅有 Git 的 LF/CRLF 提示。
+初始实现针对性测试：7 tests passed。
 
-新增测试覆盖生成后修改计划/机房/点检项 master 不影响历史任务、旧任务缺 Thai 字段可读取/提交、异常快照与自由文本、派单/验收人员 Thai 快照、DTO whitelist 保留 Thai 字段，以及 SQLite 事务路径。
+审查修复后新增并通过：
+
+- `npm test -- server/modules/patrol/local-sqlite.services.spec.ts`：10 tests passed。
+- RED 期间新增并确认失败：并发重复提交、额外/缺失 itemId、真实 SQLite trigger 回滚三项；失败分别暴露无状态条件更新、未校验 itemId 集合、异常插入不触发/不验证回滚。
+- 任务提交现在以数据库 task.items 静态快照为权威，仅合并 result/value/description/photos/remark；异常名称、泰语名称和 level 来自权威任务快照。
+- 并发 `Promise.allSettled` 测试确认同一任务只有一个成功提交和一组异常单。
+- 真实 SQLite trigger 使异常插入失败，测试确认任务仍 pending 且无异常单。
+- 生成任务后修改 master，提交生成异常，再修改 task/master，测试确认异常中泰 room/item/reporter 快照不变；派单/验收 Thai 人员及自由文本原样测试仍通过。
+
+- `npm test`：17 test files / 53 tests passed。
+- `npm run type:check`：server/client 均通过。
+- `git diff --check`：修复提交前再次通过。
 
 ## Concerns
 
 - Vitest/Vite 每次运行都会输出现有 `configLoader: native` 的弃用警告；不影响测试结果，未在本阶段处理。
-- 用户要求的提交消息 attribution 指定 Opus 5，将在提交时使用该 attribution。

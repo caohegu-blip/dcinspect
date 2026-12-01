@@ -333,10 +333,29 @@ export class CheckTasksService {
     if (task.status === 'completed') {
       throw new ConflictException('任务已提交');
     }
-    this.validateSubmission(dto.items);
+    const taskItems = task.items as TaskCheckItem[];
+    if (
+      dto.items.length !== taskItems.length ||
+      new Set(dto.items.map((item) => item.itemId)).size !== taskItems.length ||
+      dto.items.some((item) => !taskItems.some((snapshot) => snapshot.itemId === item.itemId))
+    ) {
+      throw new BadRequestException('提交的点检项与任务快照不一致');
+    }
+    const mergedItems = taskItems.map((snapshot) => {
+      const submitted = dto.items.find((item) => item.itemId === snapshot.itemId)!;
+      return {
+        ...snapshot,
+        result: submitted.result,
+        value: submitted.value,
+        description: submitted.description,
+        photos: submitted.photos,
+        remark: submitted.remark,
+      };
+    });
+    this.validateSubmission(mergedItems);
 
     const now = bangkokNow();
-    const abnormalItems = dto.items.filter(
+    const abnormalItems = mergedItems.filter(
       (item: TaskCheckItem) => item.result === 'abnormal',
     );
 
@@ -344,13 +363,18 @@ export class CheckTasksService {
       const updated = tx
         .update(checkTasks)
         .set({
-          items: dto.items,
+          items: mergedItems,
           status: 'completed',
           submittedAt: new Date().toISOString(),
           updatedAt: new Date().toISOString(),
           updatedBy: userId,
         })
-        .where(eq(checkTasks.id, id))
+        .where(
+          and(
+            eq(checkTasks.id, id),
+            inArray(checkTasks.status, ['pending', 'overdue']),
+          ),
+        )
         .returning({ id: checkTasks.id })
         .all();
       if (updated.length === 0) {

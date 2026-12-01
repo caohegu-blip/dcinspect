@@ -1,6 +1,11 @@
 import { randomUUID } from 'node:crypto';
+import Database from 'better-sqlite3';
+import { join } from 'node:path';
+import { tmpdir } from 'node:os';
+import { unlinkSync } from 'node:fs';
 import { ConflictException, ValidationPipe } from '@nestjs/common';
 import { describe, expect, it } from 'vitest';
+import { eq } from 'drizzle-orm';
 import { createLocalDatabase } from '@server/database/database';
 import {
   checkItems,
@@ -178,6 +183,14 @@ describe('local SQLite patrol services', () => {
     expect(historical.planNameTh).toBe('แผน');
     expect(historical.roomNameTh).toBe('ห้องไทย');
     expect(historical.items[0].nameTh).toBe('รายการไทย');
+    const submission = { ...historical.items[0], result: 'abnormal', description: '异常原文' };
+    await (service.submit as any)(task.id, 'reporter', '报告人', 'ผู้รายงาน', { items: [submission] });
+    database.db.update(checkTasks).set({ roomName: '任务后机房', roomNameTh: 'ห้องหลังงาน', items: [{ ...submission, name: '任务后项目', nameTh: 'รายการหลังงาน' }] }).where(eq(checkTasks.id, task.id)).run();
+    database.db.update(checkPlans).set({ nameTh: '计划最终泰语' }).where(eq(checkPlans.id, planId)).run();
+    database.db.update(rooms).set({ nameTh: '机房最终泰语' }).where(eq(rooms.id, roomId)).run();
+    database.db.update(checkItems).set({ nameTh: '项目最终泰语' }).where(eq(checkItems.id, itemId)).run();
+    const exception = (await new ExceptionOrdersService(database.db).list()).items[0];
+    expect(exception).toMatchObject({ roomName: '中文机房', roomNameTh: 'ห้องไทย', itemName: '中文项目', itemNameTh: 'รายการไทย', reporterName: '报告人', reporterNameTh: 'ผู้รายงาน' });
     database.close();
   });
 
@@ -204,6 +217,58 @@ describe('local SQLite patrol services', () => {
     expect(accepted).toMatchObject({ handlerNameTh: 'ผู้รับผิดชอบ', acceptorNameTh: 'ผู้ตรวจรับ', handleNote: '整改原文', acceptNote: '验收原文' });
     database.close();
   });
+  it('accepts only one concurrent submission and uses task static snapshots', async () => {
+    const database = createLocalDatabase(':memory:');
+    const now = new Date().toISOString();
+    const taskId = randomUUID();
+    const staticItem = { itemId: 'item-1', name: '任务项目', nameTh: 'รายการงาน', category: '环境', categoryTh: 'สภาพแวดล้อม', standard: '任务标准', standardTh: 'มาตรฐานงาน', method: '任务方法', methodTh: 'วิธีงาน', unit: '', resultType: 'normal_abnormal', photoMode: 'none', photoCount: 0, exceptionLevel: 'urgent', sort: 1, result: '', value: '', description: '', photos: [], remark: '' };
+    database.db.insert(checkTasks).values({ id: taskId, taskNo: 'T-CONCURRENT', planId: null, planName: '计划', roomId: null, roomName: '机房', roomNameTh: 'ห้อง', frequency: 'cron', periodKey: `period:${taskId}`, executorId: 'executor', executorName: '执行人', plannedDate: '2026-12-01', deadline: now, status: 'pending', items: [staticItem], createdAt: now, updatedAt: now }).run();
+    const service = new CheckTasksService(database.db);
+    const submitted = { ...staticItem, name: '伪造项目', nameTh: 'ปลอม', category: '伪造分类', categoryTh: 'ปลอม', result: 'abnormal', description: '操作者异常原文' };
+    const results = await Promise.allSettled([
+      (service.submit as any)(taskId, 'reporter', '报告人', 'ผู้รายงาน', { items: [submitted] }),
+      (service.submit as any)(taskId, 'reporter', '报告人', 'ผู้รายงาน', { items: [submitted] }),
+    ]);
+    expect(results.filter((result) => result.status === 'fulfilled')).toHaveLength(1);
+    expect(results.filter((result) => result.status === 'rejected')).toHaveLength(1);
+    const task = await service.getById(taskId);
+    expect(task.items[0]).toMatchObject({ name: '任务项目', nameTh: 'รายการงาน', category: '环境', categoryTh: 'สภาพแวดล้อม', result: 'abnormal' });
+    const exceptions = database.db.select().from(exceptionOrders).all();
+    expect(exceptions).toHaveLength(1);
+    expect(exceptions[0]).toMatchObject({ itemName: '任务项目', itemNameTh: 'รายการงาน', level: 'urgent' });
+    database.close();
+  });
+
+  it('rejects extra or missing task item ids', async () => {
+    const database = createLocalDatabase(':memory:');
+    const now = new Date().toISOString();
+    const item = { itemId: 'item-1', name: '项目', category: '环境', standard: '', method: '', unit: '', resultType: 'normal_abnormal', photoMode: 'none', photoCount: 0, exceptionLevel: 'normal', sort: 1, result: '', value: '', description: '', photos: [], remark: '' };
+    const taskId = randomUUID();
+    database.db.insert(checkTasks).values({ id: taskId, taskNo: 'T-IDS', planId: null, roomId: null, frequency: 'cron', periodKey: `period:${taskId}`, executorId: 'executor', plannedDate: '2026-12-01', deadline: now, status: 'pending', items: [item], createdAt: now, updatedAt: now }).run();
+    const service = new CheckTasksService(database.db);
+    await expect((service.submit as any)(taskId, 'u', '用户', null, { items: [{ ...item, itemId: 'extra', result: 'normal' }] })).rejects.toThrow('点检项');
+    await expect((service.submit as any)(taskId, 'u', '用户', null, { items: [] })).rejects.toThrow('点检项');
+    database.close();
+  });
+
+  it('rolls back task completion when exception insertion fails in SQLite', async () => {
+    const path = join(tmpdir(), `dcinspect-phase3-${randomUUID()}.sqlite`);
+    const database = createLocalDatabase(path);
+    const now = new Date().toISOString();
+    const taskId = randomUUID();
+    const item = { itemId: 'item-rollback', name: '项目', category: '环境', standard: '', method: '', unit: '', resultType: 'normal_abnormal', photoMode: 'none', photoCount: 0, exceptionLevel: 'normal', sort: 1, result: 'abnormal', value: '', description: '异常', photos: [], remark: '' };
+    database.db.insert(checkTasks).values({ id: taskId, taskNo: 'T-ROLLBACK', planId: null, roomId: null, frequency: 'cron', periodKey: `period:${taskId}`, executorId: 'executor', plannedDate: '2026-12-01', deadline: now, status: 'pending', items: [item], createdAt: now, updatedAt: now }).run();
+    const raw = new Database(path);
+    raw.exec("CREATE TRIGGER fail_exception_insert BEFORE INSERT ON exception_orders BEGIN SELECT RAISE(ABORT, 'forced exception insert failure'); END;");
+    const service = new CheckTasksService(database.db);
+    await expect((service.submit as any)(taskId, 'u', '用户', null, { items: [item] })).rejects.toThrow('forced exception insert failure');
+    expect((await service.getById(taskId)).status).toBe('pending');
+    expect(database.db.select().from(exceptionOrders).all()).toHaveLength(0);
+    raw.close();
+    database.close();
+    unlinkSync(path);
+  });
+
   it('retains Thai task item snapshots through whitelist validation', async () => {
     const pipe = new ValidationPipe({ whitelist: true, transform: true });
     const result = await pipe.transform({ items: [{ itemId: 'i', name: '中文', nameTh: 'ไทย', category: '环境', categoryTh: 'สภาพแวดล้อม', standard: '', standardTh: 'มาตรฐาน', method: '', methodTh: 'วิธี', unit: '', resultType: 'normal_abnormal', photoMode: 'none', photoCount: 0, exceptionLevel: 'normal', sort: 1, result: 'normal', value: '', description: '', photos: [], remark: '' }] }, { type: 'body', metatype: SubmitTaskDto });
