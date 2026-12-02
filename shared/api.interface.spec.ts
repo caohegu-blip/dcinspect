@@ -1,12 +1,20 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, expectTypeOf, it } from 'vitest';
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import type {
   AcceptExceptionRequest, CheckItemDef, CheckPlan, CheckTask, CheckTemplate,
   CreateCheckItemRequest, CreatePlanRequest, CreateRoomRequest, CreateTemplateRequest,
   DispatchExceptionRequest, ExceptionOrder, LocalProfile, MachineRoom, TaskCheckItem,
-  UpdateCheckItemRequest, UpdatePlanRequest, UpdateRoomRequest, UpdateTemplateRequest,
+  UpdateCheckItemRequest, UpdatePlanRequest, UpdateRoomRequest, UpdateTemplateRequest, UpdateUserRequest,
 } from '@shared/api.interface';
 
 describe('bilingual API contracts', () => {
+  it('does not allow null Thai names in managed-user PATCH bodies', () => {
+    expectTypeOf<UpdateUserRequest['nameTh']>().toEqualTypeOf<string | undefined>();
+    // The client tsconfig disables strictNullChecks, so the declaration needs a source contract too.
+    const source = readFileSync(resolve(__dirname, 'api.interface.ts'), 'utf8');
+    expect(source).toMatch(/type UpdateUserRequest = [^;]+& \{ nameTh\?: string \}/);
+  });
   it('exposes Thai fields and distinct create/update master-data contracts', () => {
     const user: LocalProfile = { id: 'u', name: '张', nameTh: 'จาง', username: 'u', employeeId: '1', role: 'admin', mustChangePassword: false };
     const room: MachineRoom = { id: 'r', code: 'R', name: '机房', nameTh: 'ห้อง', address: null, addressTh: null, lat: null, lng: null, ownerId: null, ownerName: null, ownerNameTh: null, enabled: true, createdAt: '' };

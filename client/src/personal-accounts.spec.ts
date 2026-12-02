@@ -23,6 +23,23 @@ describe('personal account frontend contract', () => {
     expect(app).toContain('Navigate to={destination}');
   });
 
+  it('uses localized form validation rather than native browser strings', () => {
+    for (const page of ['pages/AccountPassword/index.tsx', 'pages/Users/UserFormDialog.tsx']) {
+      expect(source(page)).toMatch(/<form\b[^>]*\bnoValidate\b/);
+      expect(source(page)).toContain('localizedError(');
+    }
+  });
+
+  it('uses an in-app localized confirmation modal for status changes and resets', () => {
+    const users = source('pages/Users/index.tsx');
+    expect(users).not.toMatch(/window\.confirm\(t\(account\.enabled/);
+    expect(users).not.toMatch(/window\.confirm\(t\('userResetConfirm'/);
+    expect(users).toContain('confirmAction !== null');
+    expect(users).toContain('<LanguageSwitcher />');
+    expect(source('pages/Users/UserFormDialog.tsx')).toContain('<LanguageSwitcher />');
+    expect(users).toContain('userResetConfirm');
+  });
+
   it('provides bilingual user management, temporary secret UI and responsive touch targets', () => {
     expect(existsSync(resolve(__dirname, 'pages/Users/index.tsx'))).toBe(true);
     expect(existsSync(resolve(__dirname, 'pages/AccountPassword/index.tsx'))).toBe(true);

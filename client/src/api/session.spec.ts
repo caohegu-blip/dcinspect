@@ -27,6 +27,27 @@ describe('session replacement and stale request handling', () => {
     await expect(reject({ response: { status: 401 }, config: { url: '/api/auth/me', headers: { Authorization: 'Bearer old' } } })).rejects.toBeDefined();
     expect(storage.getItem('dcinspect.accessToken')).toBe('new');
   });
+  it('keeps the session after an incorrect current password when /me succeeds', async () => {
+    replaceSession({ accessToken: 'new', user: profile });
+    const get = vi.spyOn(axiosForBackend, 'get').mockResolvedValueOnce({ data: profile });
+    const reject = axiosForBackend.interceptors.response.handlers[0].rejected;
+    await expect(reject({ response: { status: 401 }, config: { url: '/api/auth/change-password', headers: { Authorization: 'Bearer new' } } })).rejects.toBeDefined();
+    expect(get).toHaveBeenCalledWith('/api/auth/me');
+    expect(storage.getItem('dcinspect.accessToken')).toBe('new');
+    expect(window.dispatchEvent).toHaveBeenCalledTimes(1);
+    get.mockRestore();
+  });
+  it('clears a genuinely expired password-change JWT after the /me probe rejects it', async () => {
+    replaceSession({ accessToken: 'new', user: profile });
+    const reject = axiosForBackend.interceptors.response.handlers[0].rejected;
+    const get = vi.spyOn(axiosForBackend, 'get').mockImplementationOnce(async () => {
+      await expect(reject({ response: { status: 401 }, config: { url: '/api/auth/me', headers: { Authorization: 'Bearer new' } } })).rejects.toBeDefined();
+      throw new Error('unauthorized');
+    });
+    await expect(reject({ response: { status: 401 }, config: { url: '/api/auth/change-password', headers: { Authorization: 'Bearer new' } } })).rejects.toBeDefined();
+    expect(storage.getItem('dcinspect.accessToken')).toBeNull();
+    get.mockRestore();
+  });
   it('clears a 401 for the current token', async () => {
     replaceSession({ accessToken: 'new', user: profile });
     const reject = axiosForBackend.interceptors.response.handlers[0].rejected;

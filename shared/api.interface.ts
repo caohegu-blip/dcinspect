@@ -25,7 +25,7 @@ export interface LocalProfile {
 export interface ManagedUser extends LocalProfile { enabled: boolean; }
 export interface LoginResult { accessToken: string; user: LocalProfile; }
 export interface CreateUserRequest { username: string; employeeId: string; name: string; nameTh: string; role: LocalProfile['role']; }
-export type UpdateUserRequest = Partial<Pick<ManagedUser, 'employeeId' | 'name' | 'nameTh' | 'role' | 'enabled'>>;
+export type UpdateUserRequest = Partial<Pick<ManagedUser, 'employeeId' | 'name' | 'role' | 'enabled'>> & { nameTh?: string };
 export interface InitialPasswordResult { initialPassword: string; }
 export interface ChangePasswordRequest { currentPassword: string; newPassword: string; }
 

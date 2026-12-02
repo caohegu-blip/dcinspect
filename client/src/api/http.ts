@@ -23,10 +23,16 @@ axiosForBackend.interceptors.request.use((config) => {
   config.headers['Accept-Language'] = language;
   return config;
 });
-axiosForBackend.interceptors.response.use((response) => response, (error) => {
+axiosForBackend.interceptors.response.use((response) => response, async (error) => {
   const requestToken = error.config?.headers?.Authorization;
   if (error.response?.status === 401 && error.config?.url !== '/api/auth/login'
-    && typeof requestToken === 'string' && requestToken === `Bearer ${localStorage.getItem('dcinspect.accessToken')}`) clearSession();
+    && typeof requestToken === 'string' && requestToken === `Bearer ${localStorage.getItem('dcinspect.accessToken')}`) {
+    if (error.config?.url === '/api/auth/change-password') {
+      // A wrong current password is also 401; /me distinguishes it from a revoked JWT.
+      // The /me interceptor clears only the still-current token, preserving rotations.
+      await axiosForBackend.get<LocalProfile>('/api/auth/me').catch(() => undefined);
+    } else clearSession();
+  }
   return Promise.reject(error);
 });
 export interface LocalizedError {
