@@ -4,7 +4,7 @@ import {
   Injectable,
   Logger,
 } from '@nestjs/common';
-import { and, asc, count, desc, eq, gte, inArray, lt } from 'drizzle-orm';
+import { and, asc, count, desc, eq, gte, inArray, lt, notInArray } from 'drizzle-orm';
 import { LocalizedHttpException } from '@server/common/interfaces/localized-exception';
 import type { SQL } from 'drizzle-orm';
 import {
@@ -12,12 +12,14 @@ import {
   type LocalDatabase,
 } from '@server/database/database';
 import {
+  assignmentEvents,
   checkItems,
   checkPlans,
   checkTasks,
   checkTemplates,
   exceptionOrders,
   rooms,
+  users,
 } from '@server/database/schema';
 import type {
   CheckTask,
@@ -36,7 +38,10 @@ import {
 import type { SupportedLocale } from '@shared/locale';
 import { localizedField } from '@shared/localized-field';
 import type { Dayjs } from 'dayjs';
+import type { LocalUser } from '../auth/auth.service';
+import { LEGACY_SHARED_ACCOUNT_IDS } from '../auth/bootstrap-admin';
 
+type TaskActor = Pick<LocalUser, 'id' | 'name' | 'nameTh' | 'role'>;
 type TaskRow = typeof checkTasks.$inferSelect;
 type PlanRow = typeof checkPlans.$inferSelect;
 
@@ -81,7 +86,7 @@ export class CheckTasksService {
     };
   }
 
-  async list(query: TaskListQuery): Promise<TaskListResponse> {
+  async list(query: TaskListQuery, actor: TaskActor): Promise<TaskListResponse> {
     let taskStatus: TaskStatus | undefined;
     if (query.status !== undefined) {
       if (
@@ -98,6 +103,9 @@ export class CheckTasksService {
     }
 
     const conditions: SQL[] = [];
+    if (actor.role !== 'admin') {
+      conditions.push(eq(checkTasks.executorId, actor.id));
+    }
     if (taskStatus) {
       conditions.push(eq(checkTasks.status, taskStatus));
     }
@@ -150,13 +158,29 @@ export class CheckTasksService {
     };
   }
 
-  async getById(id: string): Promise<CheckTask> {
+  async getById(id: string, actor: TaskActor): Promise<CheckTask> {
+    const conditions = [eq(checkTasks.id, id)];
+    if (actor.role !== 'admin') {
+      conditions.push(eq(checkTasks.executorId, actor.id));
+    }
     const rows: TaskRow[] = await this.db
       .select()
       .from(checkTasks)
-      .where(eq(checkTasks.id, id));
+      .where(and(...conditions));
     if (rows.length === 0) throw new LocalizedHttpException('errors.taskNotFound', {}, HttpStatus.NOT_FOUND);
     return this.toTask(rows[0]);
+  }
+
+  private activeAssignee(id: string): Pick<typeof users.$inferSelect, 'id' | 'name' | 'nameTh'> | undefined {
+    return this.db
+      .select({ id: users.id, name: users.name, nameTh: users.nameTh })
+      .from(users)
+      .where(and(
+        eq(users.id, id),
+        eq(users.enabled, true),
+        notInArray(users.id, LEGACY_SHARED_ACCOUNT_IDS),
+      ))
+      .get();
   }
 
   async listEnabledPlans(): Promise<PlanRow[]> {
@@ -170,6 +194,14 @@ export class CheckTasksService {
       .where(eq(checkPlans.id, planId));
     if (planRows.length === 0) throw new LocalizedHttpException('errors.planNotFound', {}, HttpStatus.NOT_FOUND);
     const plan = planRows[0];
+    if (!this.activeAssignee(plan.executorId)) {
+      await this.db
+        .update(checkPlans)
+        .set({ enabled: false, updatedAt: new Date().toISOString() })
+        .where(and(eq(checkPlans.id, plan.id), eq(checkPlans.enabled, true)));
+      this.logger.warn(`计划 ${plan.id} 的执行人不可用，已暂停计划并跳过任务生成`);
+      return 0;
+    }
     const roomIds = (plan.roomIds as string[]).filter(
       (id: string) => typeof id === 'string' && id.length > 0,
     );
@@ -318,11 +350,55 @@ export class CheckTasksService {
     return updated.length;
   }
 
+  async reassign(id: string, actorUserId: string, executorId: string): Promise<CheckTask> {
+    const assignee = this.activeAssignee(executorId);
+    if (!assignee) {
+      throw new LocalizedHttpException('errors.assigneeUnavailable', {}, HttpStatus.BAD_REQUEST);
+    }
+
+    const updated = this.db.transaction((tx) => {
+      const current = tx.select().from(checkTasks).where(eq(checkTasks.id, id)).get();
+      if (!current) {
+        throw new LocalizedHttpException('errors.taskNotFound', {}, HttpStatus.NOT_FOUND);
+      }
+      if (current.status !== 'pending' && current.status !== 'overdue') {
+        throw new LocalizedHttpException('errors.taskNotReassignable', {}, HttpStatus.CONFLICT);
+      }
+      const row = tx
+        .update(checkTasks)
+        .set({
+          executorId: assignee.id,
+          executorName: assignee.name,
+          executorNameTh: assignee.nameTh,
+          updatedAt: new Date().toISOString(),
+          updatedBy: actorUserId,
+        })
+        .where(and(
+          eq(checkTasks.id, id),
+          eq(checkTasks.executorId, current.executorId),
+          inArray(checkTasks.status, ['pending', 'overdue']),
+        ))
+        .returning()
+        .get();
+      if (!row) {
+        throw new LocalizedHttpException('errors.taskNotReassignable', {}, HttpStatus.CONFLICT);
+      }
+      tx.insert(assignmentEvents).values({
+        entityType: 'task',
+        entityId: id,
+        fromUserId: current.executorId,
+        toUserId: assignee.id,
+        actorUserId,
+      }).run();
+      return row;
+    });
+
+    return this.toTask(updated);
+  }
+
   async submit(
     id: string,
-    userId: string,
-    userName: string,
-    userNameTh: string | null | undefined,
+    actor: TaskActor,
     dto: SubmitTaskRequest,
     language: SupportedLocale = 'zh',
   ): Promise<CheckTask> {
@@ -332,6 +408,9 @@ export class CheckTasksService {
       .where(eq(checkTasks.id, id));
     if (rows.length === 0) throw new LocalizedHttpException('errors.taskNotFound', {}, HttpStatus.NOT_FOUND);
     const task = rows[0];
+    if (task.executorId !== actor.id) {
+      throw new LocalizedHttpException('errors.forbidden', {}, HttpStatus.FORBIDDEN);
+    }
     if (task.status === 'completed') {
       throw new LocalizedHttpException('errors.taskSubmitted', {}, HttpStatus.CONFLICT);
     }
@@ -369,18 +448,26 @@ export class CheckTasksService {
           status: 'completed',
           submittedAt: new Date().toISOString(),
           updatedAt: new Date().toISOString(),
-          updatedBy: userId,
+          updatedBy: actor.id,
         })
         .where(
           and(
             eq(checkTasks.id, id),
+            eq(checkTasks.executorId, actor.id),
             inArray(checkTasks.status, ['pending', 'overdue']),
           ),
         )
         .returning({ id: checkTasks.id })
         .all();
       if (updated.length === 0) {
-        throw new LocalizedHttpException('errors.taskSubmitted', {}, HttpStatus.CONFLICT);
+        const latest = tx.select({ status: checkTasks.status, executorId: checkTasks.executorId })
+          .from(checkTasks)
+          .where(eq(checkTasks.id, id))
+          .get();
+        if (latest?.status === 'completed') {
+          throw new LocalizedHttpException('errors.taskSubmitted', {}, HttpStatus.CONFLICT);
+        }
+        throw new LocalizedHttpException('errors.forbidden', {}, HttpStatus.FORBIDDEN);
       }
       for (const item of abnormalItems) {
         tx.insert(exceptionOrders).values({
@@ -394,14 +481,14 @@ export class CheckTasksService {
           level: item.exceptionLevel || 'normal',
           description: item.description,
           photos: item.photos,
-          reporterId: userId,
-          reporterName: userName,
-          reporterNameTh: userNameTh ?? null,
+          reporterId: actor.id,
+          reporterName: actor.name,
+          reporterNameTh: actor.nameTh,
           status: 'open',
         }).run();
       }
     });
-    return this.getById(id);
+    return this.getById(id, actor);
   }
 
   private validateSubmission(items: TaskCheckItem[], language: SupportedLocale): void {

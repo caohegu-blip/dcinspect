@@ -4,7 +4,7 @@ import { and, eq, notInArray } from 'drizzle-orm';
 import type { LocalDatabase } from '../../database/database';
 import { users } from '../../database/schema';
 
-const LEGACY_SHARED_ACCOUNT_IDS = [
+export const LEGACY_SHARED_ACCOUNT_IDS = [
   '00000000-0000-4000-8000-000000000001',
   '00000000-0000-4000-8000-000000000002',
 ];

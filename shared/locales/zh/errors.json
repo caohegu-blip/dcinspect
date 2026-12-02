@@ -24,6 +24,8 @@
   "exceptionNotFound": "异常单不存在",
   "conflict": "当前状态不允许此操作",
   "taskSubmitted": "任务已提交",
+  "taskNotReassignable": "只有待执行或已超时任务可以重派",
+  "assigneeUnavailable": "执行人不存在、已停用或不是可用的个人账号",
   "exceptionStateChanged": "异常单状态已变更",
   "roomReferenced": "该机房已被巡检计划引用，无法删除",
   "uploadFailed": "文件上传失败",

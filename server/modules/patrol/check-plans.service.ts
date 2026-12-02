@@ -4,12 +4,13 @@ import {
   Injectable,
 } from '@nestjs/common';
 import { LocalizedHttpException } from '@server/common/interfaces/localized-exception';
-import { desc, eq, inArray } from 'drizzle-orm';
+import { and, desc, eq, inArray, notInArray } from 'drizzle-orm';
 import {
   LOCAL_DATABASE,
   type LocalDatabase,
 } from '@server/database/database';
-import { checkPlans, checkTemplates, rooms } from '@server/database/schema';
+import { checkPlans, checkTemplates, rooms, users } from '@server/database/schema';
+import { LEGACY_SHARED_ACCOUNT_IDS } from '../auth/bootstrap-admin';
 import { isValidCronExpression } from '@shared/cron';
 import type {
   CheckPlan,
@@ -35,6 +36,22 @@ export class CheckPlansService {
     if (!isValidCronExpression(expression)) {
       throw new LocalizedHttpException('errors.invalidCron', {}, HttpStatus.BAD_REQUEST);
     }
+  }
+
+  private activeAssignee(id: string): Pick<typeof users.$inferSelect, 'id' | 'name' | 'nameTh'> {
+    const assignee = this.db
+      .select({ id: users.id, name: users.name, nameTh: users.nameTh })
+      .from(users)
+      .where(and(
+        eq(users.id, id),
+        eq(users.enabled, true),
+        notInArray(users.id, LEGACY_SHARED_ACCOUNT_IDS),
+      ))
+      .get();
+    if (!assignee) {
+      throw new LocalizedHttpException('errors.assigneeUnavailable', {}, HttpStatus.BAD_REQUEST);
+    }
+    return assignee;
   }
 
   private toPlanRow(
@@ -120,14 +137,15 @@ export class CheckPlansService {
 
   async create(dto: CreatePlanRequest): Promise<CheckPlan> {
     this.validateCron(dto.cronExpression);
+    const assignee = this.activeAssignee(dto.executorId);
     const values: typeof checkPlans.$inferInsert = {
       name: dto.name,
       nameTh: dto.nameTh ?? null,
       roomIds: dto.roomIds,
       templateId: dto.templateId,
-      executorId: dto.executorId,
-      executorName: dto.executorName,
-      executorNameTh: dto.executorNameTh ?? null,
+      executorId: assignee.id,
+      executorName: assignee.name,
+      executorNameTh: assignee.nameTh,
       cronExpression: dto.cronExpression.trim(),
       deadlineHours: dto.deadlineHours,
       enabled: dto.enabled ?? true,
@@ -144,6 +162,8 @@ export class CheckPlansService {
     userId: string,
     dto: UpdatePlanRequest,
   ): Promise<CheckPlan> {
+    const current = this.db.select().from(checkPlans).where(eq(checkPlans.id, id)).get();
+    if (!current) throw new LocalizedHttpException('errors.planNotFound', {}, HttpStatus.NOT_FOUND);
     const patch: Partial<typeof checkPlans.$inferInsert> = {};
     if (dto.name !== undefined) patch.name = dto.name;
     if (dto.nameTh !== undefined) patch.nameTh = dto.nameTh;
@@ -158,11 +178,12 @@ export class CheckPlansService {
       this.validateCron(dto.cronExpression);
       patch.cronExpression = dto.cronExpression.trim();
     }
-    if (dto.executorId !== undefined) patch.executorId = dto.executorId;
-    if (dto.executorName !== undefined) {
-      patch.executorName = dto.executorName;
+    if (dto.executorId !== undefined || dto.enabled === true) {
+      const assignee = this.activeAssignee(dto.executorId ?? current.executorId);
+      patch.executorId = assignee.id;
+      patch.executorName = assignee.name;
+      patch.executorNameTh = assignee.nameTh;
     }
-    if (dto.executorNameTh !== undefined) patch.executorNameTh = dto.executorNameTh;
     if (dto.deadlineHours !== undefined) {
       patch.deadlineHours = dto.deadlineHours;
     }

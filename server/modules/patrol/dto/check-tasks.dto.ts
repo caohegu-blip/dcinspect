@@ -3,11 +3,12 @@ import {
   IsInt,
   IsOptional,
   IsString,
+  IsUUID,
   MaxLength,
   ValidateNested,
 } from 'class-validator';
 import { Type } from 'class-transformer';
-import type { SubmitTaskRequest, TaskCheckItem } from '@shared/api.interface';
+import type { ReassignTaskRequest, SubmitTaskRequest, TaskCheckItem } from '@shared/api.interface';
 
 class TaskCheckItemDto implements TaskCheckItem {
   @IsString()
@@ -96,6 +97,11 @@ class TaskCheckItemDto implements TaskCheckItem {
   @IsString()
   @MaxLength(500)
   remark!: string;
+}
+
+export class ReassignTaskDto implements ReassignTaskRequest {
+  @IsUUID()
+  executorId!: string;
 }
 
 export class SubmitTaskDto implements SubmitTaskRequest {

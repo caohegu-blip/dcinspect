@@ -7,8 +7,8 @@ export class SavePlanDto implements CreatePlanRequest {
   @IsArray() @ArrayMinSize(1) @IsUUID(undefined, { each: true }) roomIds!: string[];
   @IsUUID() templateId!: string;
   @IsString() @MaxLength(64) cronExpression!: string;
-  @IsString() @MaxLength(64) executorId!: string;
-  @IsString() @MaxLength(100) executorName!: string;
+  @IsUUID() executorId!: string;
+  @IsOptional() @IsString() @MaxLength(100) executorName?: string;
   @IsOptional() @IsString() @MaxLength(100) executorNameTh?: string;
   @IsInt() deadlineHours!: number;
   @IsOptional() @IsBoolean() enabled?: boolean;
@@ -20,7 +20,7 @@ export class UpdatePlanDto implements UpdatePlanRequest {
   @IsOptional() @IsArray() @IsUUID(undefined, { each: true }) roomIds?: string[];
   @IsOptional() @IsUUID() templateId?: string;
   @IsOptional() @IsString() cronExpression?: string;
-  @IsOptional() @IsString() executorId?: string;
+  @IsOptional() @IsUUID() executorId?: string;
   @IsOptional() @IsString() executorName?: string;
   @IsOptional() @IsString() executorNameTh?: string | null;
   @IsOptional() @IsInt() deadlineHours?: number;

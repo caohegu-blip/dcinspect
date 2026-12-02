@@ -11,7 +11,7 @@ import { CanRole, NeedLogin } from '../auth/auth.decorators';
 import type { Request } from 'express';
 import { resolveRequestLocale } from '../../common/i18n';
 import { CheckTasksService } from './check-tasks.service';
-import { SubmitTaskDto } from './dto/check-tasks.dto';
+import { ReassignTaskDto, SubmitTaskDto } from './dto/check-tasks.dto';
 import type {
   CheckTask,
   GenerateTasksResponse,
@@ -25,6 +25,7 @@ export class CheckTasksController {
 
   @Get()
   async list(
+    @Req() req: Request,
     @Query() query: Record<string, string | undefined>,
   ): Promise<TaskListResponse> {
     const params: TaskListQuery = {
@@ -35,12 +36,15 @@ export class CheckTasksController {
       page: query.page !== undefined ? Number(query.page) : undefined,
       pageSize: query.pageSize !== undefined ? Number(query.pageSize) : undefined,
     };
-    return this.checkTasksService.list(params);
+    return this.checkTasksService.list(params, req.userContext);
   }
 
   @Get(':id')
-  async getById(@Param('id') id: string): Promise<CheckTask> {
-    return this.checkTasksService.getById(id);
+  async getById(
+    @Req() req: Request,
+    @Param('id') id: string,
+  ): Promise<CheckTask> {
+    return this.checkTasksService.getById(id, req.userContext);
   }
 
   @NeedLogin()
@@ -60,18 +64,26 @@ export class CheckTasksController {
   }
 
   @NeedLogin()
+  @CanRole(['admin'])
+  @Post(':id/reassign')
+  async reassign(
+    @Req() req: Request,
+    @Param('id') id: string,
+    @Body() dto: ReassignTaskDto,
+  ): Promise<CheckTask> {
+    return this.checkTasksService.reassign(id, req.userContext.id, dto.executorId);
+  }
+
+  @NeedLogin()
   @Post(':id/submit')
   async submit(
     @Req() req: Request,
     @Param('id') id: string,
     @Body() dto: SubmitTaskDto,
   ): Promise<CheckTask> {
-    const { id: userId, name: userName, nameTh: userNameTh } = req.userContext;
     return this.checkTasksService.submit(
       id,
-      userId,
-      userName || userId,
-      userNameTh,
+      req.userContext,
       dto,
       resolveRequestLocale(req),
     );

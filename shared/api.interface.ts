@@ -156,7 +156,7 @@ export interface CreatePlanRequest {
   templateId: string;
   cronExpression: string;
   executorId: string;
-  executorName: string;
+  executorName?: string;
   executorNameTh?: string;
   deadlineHours: number;
   enabled?: boolean;
@@ -221,6 +221,9 @@ export interface TaskListResponse {
 }
 export interface SubmitTaskRequest {
   items: TaskCheckItem[];
+}
+export interface ReassignTaskRequest {
+  executorId: string;
 }
 export interface GenerateTasksResponse {
   created: number;
