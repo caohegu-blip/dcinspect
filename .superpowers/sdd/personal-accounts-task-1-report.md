@@ -18,7 +18,7 @@ DONE
 - 全新数据库仍创建默认计划定义，但默认保持停用，且不创建任何账号。
 - 新增本地首管理员 bootstrap 模块：
   - 只在不存在启用的个人管理员时创建；固定旧共享 UUID 不视为个人管理员。
-  - 用户名、工号、中文姓名必填并去除首尾空白；Thai 姓名可空并以 null 保存，由展示层按既有规则回退中文。
+  - 用户名、工号、中文姓名和 Thai 姓名均必填并去除首尾空白。
   - 密码至少 12 字符，必须含大写、小写、数字和符号，并限制在 bcrypt 的 72 UTF-8 字节范围内。
   - bcrypt cost 12，仅返回非秘密账号资料，不输出明文或哈希。
   - 检查与插入在数据库事务中完成；重复执行不覆盖账号或重置密码。
@@ -128,5 +128,45 @@ npm test -- server/modules/auth/bootstrap-admin.spec.ts
 
 - `npm test -- server/modules/auth/bootstrap-admin.spec.ts`
   - 1 file passed，7 tests passed。
+- `npm run type:check:server`
+  - 通过，无 TypeScript 错误。
+
+## 跨任务复核修复：首次管理员与 seed 原子性
+
+Task 2 完成后复核确认三个 Task 1 缺口：首次管理员 Thai 姓名仍可留空；旧共享账号停用后，其唯一用户名/工号冲突会泄露原始 SQLite 错误；巡检 seed 与修复 marker 不在同一事务中，并发进程启动会发生唯一约束冲突，失败时还会留下部分 seed 数据。
+
+### RED
+
+命令：
+
+```text
+npm test -- server/modules/auth/bootstrap-admin.spec.ts server/modules/auth/auth.service.spec.ts
+```
+
+观察到 4 个预期失败：空 Thai 姓名仍成功创建；`admin` 与 `LOCAL-ADMIN` 分别返回原始 `UNIQUE constraint failed`；模板 seed 被触发器强制失败后，20 个点检项未回滚。
+
+并发进程命令：
+
+```text
+npm test -- server/modules/auth/auth.service.spec.ts
+```
+
+四个独立 Vitest/Node 进程通过文件屏障同时打开同一个真实 SQLite 文件并执行启动 seed。观察到子进程因 `UNIQUE constraint failed: check_items.id` 失败，同时回滚测试继续证明部分数据残留；该命令 2 个测试失败、6 个通过。
+
+### 修复
+
+- 首次管理员的 Thai 姓名改为必填，CLI 提示同步移除 optional/中文回退描述。
+- bootstrap 在同一事务内预检保留用户名与工号；旧共享账号记录继续保留并占用 `admin` / `LOCAL-ADMIN`。冲突返回不含 SQL、表名或约束细节的可操作提示，数据库竞态导致的唯一冲突也映射到相同安全提示。
+- `ensurePatrolSeedData` 使用 SQLite `BEGIN IMMEDIATE` 语义的 Drizzle 事务，将 repair-marker 检查、全部 seed/repair 写入和 marker 插入合并为一个原子操作。进程启动先串行取得写事务，后续进程在前一事务提交后重新读取完整状态。
+- 新增真实故障触发器测试，验证任一中途失败会同时回滚点检项、机房及 marker，移除故障后可完整重试。
+- 新增四进程真实 SQLite 启动测试，验证并发启动全部成功且最终仅有 20 个点检项、1 个机房、1 个计划和 1 个 marker。
+- 未修改 Task 2 账号 API 语义；DDL 去重事项按要求留作单独的低优先级架构工作。
+
+### GREEN 与最终验证
+
+- `npm test -- server/modules/auth/bootstrap-admin.spec.ts server/modules/auth/auth.service.spec.ts server/database/database.spec.ts`
+  - 3 files passed，21 tests passed。
+- `npm test`
+  - 26 files passed、1 个仅供子进程调用的 worker harness 按设计跳过；191 tests passed、1 harness test skipped。父测试已实际启动并验证四个 worker。
 - `npm run type:check:server`
   - 通过，无 TypeScript 错误。

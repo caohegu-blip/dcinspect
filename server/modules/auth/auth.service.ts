@@ -94,11 +94,13 @@ export class AuthService implements OnModuleInit {
   }
 
   async ensurePatrolSeedData(): Promise<void> {
-    // Backfill legacy nulls once; later nulls are intentional clears and must survive restarts.
-    const repairId = 'bilingual-default-seeds-v2';
-    const repairLegacy = !this.db.select().from(seedRepairMarkers).where(eq(seedRepairMarkers.id, repairId)).get();
-    this.seedPatrolData(repairLegacy);
-    this.db.insert(seedRepairMarkers).values({ id: repairId }).onConflictDoNothing().run();
+    this.db.transaction(() => {
+      // Backfill legacy nulls once; later nulls are intentional clears and must survive restarts.
+      const repairId = 'bilingual-default-seeds-v2';
+      const repairLegacy = !this.db.select().from(seedRepairMarkers).where(eq(seedRepairMarkers.id, repairId)).get();
+      this.seedPatrolData(repairLegacy);
+      this.db.insert(seedRepairMarkers).values({ id: repairId }).onConflictDoNothing().run();
+    }, { behavior: 'immediate' });
   }
 
   private seedPatrolData(repairLegacy: boolean): void {

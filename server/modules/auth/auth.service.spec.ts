@@ -1,10 +1,11 @@
 import { randomUUID } from 'node:crypto';
+import { spawn } from 'node:child_process';
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { JwtService } from '@nestjs/jwt';
 import { eq } from 'drizzle-orm';
 import { describe, expect, it } from 'vitest';
-import { mkdtempSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
 import Database from 'better-sqlite3';
 import { createLocalDatabase } from '../../database/database';
 import { checkItems, checkPlans, checkTasks, checkTemplates, rooms, seedRepairMarkers, users } from '../../database/schema';
@@ -149,6 +150,106 @@ describe('AuthService', () => {
       expect(airCon?.standardTh).toBe('มาตรฐานที่กำหนดเอง');
     } finally {
       database.close();
+    }
+  });
+
+  it('serializes patrol seeding across concurrent startup processes', async () => {
+    const directory = mkdtempSync(join(tmpdir(), 'dcinspect-seed-concurrent-'));
+    const path = join(directory, 'data.sqlite');
+    createLocalDatabase(path).close();
+    const goPath = join(directory, 'go');
+    const workerIds = ['1', '2', '3', '4'];
+    const children = workerIds.map((workerId) => {
+      const child = spawn(process.execPath, [
+        join(process.cwd(), 'node_modules', 'vitest', 'vitest.mjs'),
+        'run',
+        '--config',
+        join(process.cwd(), 'vitest.config.ts'),
+        'server/modules/auth/seed-concurrency-worker.spec.ts',
+      ], {
+        cwd: process.cwd(),
+        env: {
+          ...process.env,
+          DCINSPECT_SEED_WORKER_DB: path,
+          DCINSPECT_SEED_BARRIER_DIR: directory,
+          DCINSPECT_SEED_WORKER_ID: workerId,
+        },
+        stdio: ['ignore', 'pipe', 'pipe'],
+      });
+      let output = '';
+      child.stdout.on('data', (chunk) => { output += chunk.toString(); });
+      child.stderr.on('data', (chunk) => { output += chunk.toString(); });
+      const result = new Promise<{ status: number | null; output: string }>((resolve, reject) => {
+        child.once('error', reject);
+        child.once('exit', (status) => resolve({ status, output }));
+      });
+      return { child, result };
+    });
+
+    try {
+      await new Promise<void>((resolve, reject) => {
+        const deadline = Date.now() + 20_000;
+        const check = () => {
+          if (workerIds.every((workerId) => existsSync(join(directory, `ready-${workerId}`)))) {
+            resolve();
+          } else if (Date.now() >= deadline) {
+            reject(new Error('Timed out waiting for concurrent seed workers.'));
+          } else {
+            setTimeout(check, 10);
+          }
+        };
+        check();
+      });
+      writeFileSync(goPath, 'go');
+      const results = await Promise.all(children.map(({ result }) => result));
+      expect(results.map(({ status }) => status), results.map(({ output }) => output).join('\n')).toEqual([0, 0, 0, 0]);
+
+      const database = createLocalDatabase(path);
+      try {
+        expect(database.db.select().from(checkItems).all()).toHaveLength(20);
+        expect(database.db.select().from(rooms).all()).toHaveLength(1);
+        expect(database.db.select().from(checkPlans).all()).toHaveLength(1);
+        expect(database.db.select().from(seedRepairMarkers).all()).toEqual([{ id: 'bilingual-default-seeds-v2' }]);
+      } finally {
+        database.close();
+      }
+    } finally {
+      if (!existsSync(goPath)) writeFileSync(goPath, 'go');
+      for (const { child } of children) {
+        if (child.exitCode === null) child.kill();
+      }
+      rmSync(directory, { recursive: true, force: true });
+    }
+  }, 30_000);
+
+  it('rolls back all patrol seed rows and the marker when seeding fails', async () => {
+    const directory = mkdtempSync(join(tmpdir(), 'dcinspect-seed-rollback-'));
+    const path = join(directory, 'data.sqlite');
+    const database = createLocalDatabase(path);
+    const sqlite = new Database(path);
+    try {
+      sqlite.exec(`
+        CREATE TRIGGER fail_seed_template
+        BEFORE INSERT ON check_templates
+        BEGIN
+          SELECT RAISE(ABORT, 'forced seed failure');
+        END;
+      `);
+      const service = new AuthService(database.db, new JwtService({ secret: 'test-secret' }));
+
+      await expect(service.ensurePatrolSeedData()).rejects.toThrow(/forced seed failure/i);
+      expect(database.db.select().from(checkItems).all()).toEqual([]);
+      expect(database.db.select().from(rooms).all()).toEqual([]);
+      expect(database.db.select().from(seedRepairMarkers).all()).toEqual([]);
+
+      sqlite.exec('DROP TRIGGER fail_seed_template');
+      await service.ensurePatrolSeedData();
+      expect(database.db.select().from(checkItems).all()).toHaveLength(20);
+      expect(database.db.select().from(seedRepairMarkers).all()).toEqual([{ id: 'bilingual-default-seeds-v2' }]);
+    } finally {
+      sqlite.close();
+      database.close();
+      rmSync(directory, { recursive: true, force: true });
     }
   });
 
