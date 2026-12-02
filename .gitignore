@@ -16,6 +16,7 @@ build/
 # Local agent state and generated previews
 .agent-memory/
 .superpowers/
+.claude/
 *-preview.png
 
 # Logs
