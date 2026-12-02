@@ -86,7 +86,10 @@ export function createLocalDatabase(path: string): LocalDatabaseHandle {
   return { db: drizzle(sqlite, { schema }), close: () => sqlite.close() };
 }
 
+export function defaultDataDirectory(): string {
+  return process.env.DCINSPECT_DATA_DIR ?? join(process.env.LOCALAPPDATA ?? process.cwd(), 'dcinspect');
+}
+
 export function defaultDatabasePath(): string {
-  const root = process.env.DCINSPECT_DATA_DIR ?? join(process.env.LOCALAPPDATA ?? process.cwd(), 'dcinspect');
-  return join(root, 'dcinspect.sqlite');
+  return join(defaultDataDirectory(), 'dcinspect.sqlite');
 }
