@@ -6,6 +6,7 @@ export default defineConfig({
     alias: {
       '@server': path.resolve(__dirname, 'server'),
       '@shared': path.resolve(__dirname, 'shared'),
+      '@client': path.resolve(__dirname, 'client'),
     },
   },
   test: {
