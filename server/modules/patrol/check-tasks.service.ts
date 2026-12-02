@@ -183,22 +183,34 @@ export class CheckTasksService {
       .get();
   }
 
+  private planGenerationSnapshotMatches(current: PlanRow, snapshot: PlanRow): boolean {
+    return current.enabled
+      && current.updatedAt === snapshot.updatedAt
+      && current.name === snapshot.name
+      && current.nameTh === snapshot.nameTh
+      && current.templateId === snapshot.templateId
+      && current.executorId === snapshot.executorId
+      && current.executorName === snapshot.executorName
+      && current.executorNameTh === snapshot.executorNameTh
+      && current.deadlineHours === snapshot.deadlineHours
+      && current.cronExpression === snapshot.cronExpression
+      && JSON.stringify(current.roomIds) === JSON.stringify(snapshot.roomIds);
+  }
+
   async listEnabledPlans(): Promise<PlanRow[]> {
     return this.db.select().from(checkPlans).where(eq(checkPlans.enabled, true));
   }
 
   async generateForPlan(planId: string, fireTime?: Dayjs): Promise<number> {
-    const planRows: PlanRow[] = await this.db
-      .select()
-      .from(checkPlans)
-      .where(eq(checkPlans.id, planId));
-    if (planRows.length === 0) throw new LocalizedHttpException('errors.planNotFound', {}, HttpStatus.NOT_FOUND);
-    const plan = planRows[0];
+    const plan = this.db.select().from(checkPlans).where(eq(checkPlans.id, planId)).get();
+    if (!plan) throw new LocalizedHttpException('errors.planNotFound', {}, HttpStatus.NOT_FOUND);
+    if (!plan.enabled) return 0;
     if (!this.activeAssignee(plan.executorId)) {
-      await this.db
+      this.db
         .update(checkPlans)
         .set({ enabled: false, updatedAt: new Date().toISOString() })
-        .where(and(eq(checkPlans.id, plan.id), eq(checkPlans.enabled, true)));
+        .where(and(eq(checkPlans.id, plan.id), eq(checkPlans.enabled, true)))
+        .run();
       this.logger.warn(`计划 ${plan.id} 的执行人不可用，已暂停计划并跳过任务生成`);
       return 0;
     }
@@ -260,13 +272,36 @@ export class CheckTasksService {
       return 0;
     }
 
-    const inserted = await this.db
-      .insert(checkTasks)
-      .values(insertValues)
-      .onConflictDoNothing({
-        target: [checkTasks.planId, checkTasks.periodKey],
-      })
-      .returning({ id: checkTasks.id });
+    const inserted = this.db.transaction((tx) => {
+      const currentPlan = tx.select().from(checkPlans).where(eq(checkPlans.id, plan.id)).get();
+      if (!currentPlan || !this.planGenerationSnapshotMatches(currentPlan, plan)) {
+        return [];
+      }
+      const activeAssignee = tx
+        .select({ id: users.id })
+        .from(users)
+        .where(and(
+          eq(users.id, currentPlan.executorId),
+          eq(users.enabled, true),
+          notInArray(users.id, LEGACY_SHARED_ACCOUNT_IDS),
+        ))
+        .get();
+      if (!activeAssignee) {
+        tx.update(checkPlans)
+          .set({ enabled: false, updatedAt: new Date().toISOString() })
+          .where(and(eq(checkPlans.id, currentPlan.id), eq(checkPlans.enabled, true)))
+          .run();
+        return [];
+      }
+      return tx
+        .insert(checkTasks)
+        .values(insertValues)
+        .onConflictDoNothing({
+          target: [checkTasks.planId, checkTasks.periodKey],
+        })
+        .returning({ id: checkTasks.id })
+        .all();
+    });
     this.logger.log(
       `计划 ${plan.name} 周期 ${stamp} 生成任务 ${inserted.length} 个`,
     );
@@ -363,6 +398,9 @@ export class CheckTasksService {
       }
       if (current.status !== 'pending' && current.status !== 'overdue') {
         throw new LocalizedHttpException('errors.taskNotReassignable', {}, HttpStatus.CONFLICT);
+      }
+      if (current.executorId === assignee.id) {
+        return current;
       }
       const row = tx
         .update(checkTasks)

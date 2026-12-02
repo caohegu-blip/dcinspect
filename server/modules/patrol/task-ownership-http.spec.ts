@@ -17,6 +17,7 @@ import {
   users,
 } from '../../database/schema';
 import { AuthService } from '../auth/auth.service';
+import { CheckTasksService } from './check-tasks.service';
 
 const ADMIN_ID = '11111111-1111-4111-8111-111111111111';
 const INSPECTOR_A_ID = '22222222-2222-4222-8222-222222222222';
@@ -293,6 +294,20 @@ describe('personal task ownership HTTP API', () => {
       ]);
   });
 
+  it('treats reassignment to the current executor as a no-op without a fake audit event', async () => {
+    const taskId = insertTask(INSPECTOR_A_ID);
+
+    const response = await withToken(
+      request(app.getHttpServer()).post(`/api/tasks/${taskId}/reassign`),
+      adminToken,
+    ).send({ executorId: INSPECTOR_A_ID });
+
+    expect(response.status).toBe(201);
+    expect(response.body).toMatchObject({ id: taskId, executorId: INSPECTOR_A_ID });
+    expect(db.select().from(assignmentEvents).where(eq(assignmentEvents.entityId, taskId)).all())
+      .toHaveLength(0);
+  });
+
   it('rejects invalid reassignments and preserves completed task history', async () => {
     const taskId = insertTask(INSPECTOR_A_ID);
     const completedId = insertTask(INSPECTOR_A_ID, 'completed');
@@ -341,6 +356,86 @@ describe('personal task ownership HTTP API', () => {
       expect(generated.body).toEqual({ created: 0 });
       expect(db.select().from(checkPlans).where(eq(checkPlans.id, planId)).get()?.enabled).toBe(false);
       expect(db.select().from(checkTasks).where(eq(checkTasks.planId, planId)).all()).toHaveLength(0);
+    }
+  });
+
+  it('does not manually generate tasks from a disabled plan with an active assignee', async () => {
+    const planId = randomUUID();
+    db.insert(checkPlans).values({
+      id: planId,
+      name: '未显式启用计划',
+      nameTh: 'แผนที่ยังไม่ได้เปิดใช้งาน',
+      templateId: SEED_TEMPLATE_ID,
+      executorId: INSPECTOR_A_ID,
+      executorName: '巡检员甲',
+      executorNameTh: 'ผู้ตรวจสอบ ก',
+      deadlineHours: 2,
+      enabled: false,
+      roomIds: [SEED_ROOM_ID],
+      cronExpression: '0 9 * * *',
+    }).run();
+
+    const generated = await withToken(
+      request(app.getHttpServer()).post(`/api/tasks/generate/${planId}`),
+      adminToken,
+    );
+
+    expect(generated.status).toBe(201);
+    expect(generated.body).toEqual({ created: 0 });
+    expect(db.select().from(checkTasks).where(eq(checkTasks.planId, planId)).all()).toHaveLength(0);
+    expect(db.select().from(checkPlans).where(eq(checkPlans.id, planId)).get()?.enabled).toBe(false);
+  });
+
+  it('does not insert a task when account disablement pauses the plan during generation', async () => {
+    const planId = randomUUID();
+    db.insert(checkPlans).values({
+      id: planId,
+      name: '生成停用竞态计划',
+      nameTh: 'แผนทดสอบการแข่งขันระหว่างการสร้างและการปิดใช้งาน',
+      templateId: SEED_TEMPLATE_ID,
+      executorId: INSPECTOR_B_ID,
+      executorName: '巡检员乙',
+      executorNameTh: null,
+      deadlineHours: 2,
+      enabled: true,
+      roomIds: [SEED_ROOM_ID],
+      cronExpression: '0 9 * * *',
+    }).run();
+
+    const service = app.get(CheckTasksService);
+    const originalSnapshotItems = service['snapshotItems'].bind(service);
+    let releaseSnapshot!: () => void;
+    const snapshotGate = new Promise<void>((resolve) => { releaseSnapshot = resolve; });
+    let markSnapshotStarted!: () => void;
+    const snapshotStarted = new Promise<void>((resolve) => { markSnapshotStarted = resolve; });
+    service['snapshotItems'] = async (templateId: string) => {
+      markSnapshotStarted();
+      await snapshotGate;
+      return originalSnapshotItems(templateId);
+    };
+
+    try {
+      const generation = withToken(
+        request(app.getHttpServer()).post(`/api/tasks/generate/${planId}`),
+        adminToken,
+      ).then((response) => response);
+      await snapshotStarted;
+      const disabled = await withToken(
+        request(app.getHttpServer()).patch(`/api/users/${INSPECTOR_B_ID}`),
+        adminToken,
+      ).send({ enabled: false });
+      expect(disabled.status).toBe(200);
+      releaseSnapshot();
+      const generated = await generation;
+
+      expect(generated.status).toBe(201);
+      expect(generated.body).toEqual({ created: 0 });
+      expect(db.select().from(checkTasks).where(eq(checkTasks.planId, planId)).all()).toHaveLength(0);
+      expect(db.select().from(checkPlans).where(eq(checkPlans.id, planId)).get()?.enabled).toBe(false);
+    } finally {
+      releaseSnapshot();
+      service['snapshotItems'] = originalSnapshotItems;
+      db.update(users).set({ enabled: true }).where(eq(users.id, INSPECTOR_B_ID)).run();
     }
   });
 
