@@ -113,4 +113,70 @@ describe('local SQLite database', () => {
     expect(() => reopened.db.insert(checkTasks).values({ id: randomUUID(), taskNo: 'T2', planId: 'p1', periodKey: 'same', executorId: 'u1', plannedDate: '2026-12-01', deadline: '2026-12-01T09:00:00Z', items: [] }).run()).toThrow();
     reopened.close(); rmSync(directory, { recursive: true, force: true });
   });
+
+  it('upgrades v3 by disabling only fixed shared accounts and preserving history', () => {
+    const directory = mkdtempSync(join(tmpdir(), 'dcinspect-v3-migration-'));
+    const path = join(directory, 'legacy.sqlite');
+    const legacy = new Database(path);
+    legacy.exec(`
+      PRAGMA user_version = 3;
+      CREATE TABLE users (id TEXT PRIMARY KEY, username TEXT NOT NULL UNIQUE, password_hash TEXT NOT NULL, name TEXT NOT NULL, name_th TEXT, employee_id TEXT NOT NULL UNIQUE, role TEXT NOT NULL, enabled INTEGER NOT NULL DEFAULT 1, _created_at TEXT NOT NULL, _updated_at TEXT NOT NULL);
+      CREATE TABLE check_plans (id TEXT PRIMARY KEY, name TEXT NOT NULL, name_th TEXT, template_id TEXT NOT NULL, executor_id TEXT NOT NULL, executor_name TEXT NOT NULL, executor_name_th TEXT, deadline_hours INTEGER NOT NULL DEFAULT 2, enabled INTEGER NOT NULL DEFAULT 1, room_ids TEXT NOT NULL DEFAULT '[]', cron_expression TEXT NOT NULL, _created_at TEXT NOT NULL, _created_by TEXT, _updated_at TEXT NOT NULL, _updated_by TEXT);
+      CREATE TABLE check_tasks (id TEXT PRIMARY KEY, task_no TEXT NOT NULL, plan_id TEXT, plan_name TEXT, plan_name_th TEXT, room_id TEXT, room_name TEXT, room_name_th TEXT, frequency TEXT, period_key TEXT NOT NULL, executor_id TEXT NOT NULL, executor_name TEXT, executor_name_th TEXT, planned_date TEXT NOT NULL, deadline TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'pending', items TEXT NOT NULL DEFAULT '[]', submitted_at TEXT, _created_at TEXT NOT NULL, _created_by TEXT, _updated_at TEXT NOT NULL, _updated_by TEXT, UNIQUE(plan_id, period_key));
+      CREATE TABLE exception_orders (id TEXT PRIMARY KEY, order_no TEXT NOT NULL, task_id TEXT, task_no TEXT, room_name TEXT, room_name_th TEXT, item_name TEXT, item_name_th TEXT, level TEXT NOT NULL, description TEXT NOT NULL, photos TEXT NOT NULL DEFAULT '[]', reporter_id TEXT NOT NULL, reporter_name TEXT NOT NULL, reporter_name_th TEXT, handler_id TEXT, handler_name TEXT, handler_name_th TEXT, handle_note TEXT, handle_photos TEXT NOT NULL DEFAULT '[]', status TEXT NOT NULL DEFAULT 'open', acceptor_id TEXT, acceptor_name TEXT, acceptor_name_th TEXT, accept_note TEXT, closed_at TEXT, _created_at TEXT NOT NULL, _created_by TEXT, _updated_at TEXT NOT NULL, _updated_by TEXT);
+      INSERT INTO users VALUES ('00000000-0000-4000-8000-000000000001', 'admin', 'legacy-admin-hash', '本地管理员', 'ผู้ดูแลระบบท้องถิ่น', 'LOCAL-ADMIN', 'admin', 1, 'now', 'now');
+      INSERT INTO users VALUES ('00000000-0000-4000-8000-000000000002', 'inspector', 'legacy-inspector-hash', '本地巡检员', 'ผู้ตรวจสอบท้องถิ่น', 'LOCAL-INSPECTOR', 'inspector', 1, 'now', 'now');
+      INSERT INTO users VALUES ('personal-user', 'personal', 'personal-hash', '本地管理员', 'ชื่อส่วนบุคคล', 'P001', 'admin', 1, 'now', 'now');
+      INSERT INTO check_plans (id, name, template_id, executor_id, executor_name, enabled, cron_expression, _created_at, _updated_at) VALUES ('40000000-0000-4000-8000-000000000001', '默认计划', 'template', 'personal-user', '个人用户', 1, '0 9 * * *', 'now', 'now');
+      INSERT INTO check_plans (id, name, template_id, executor_id, executor_name, enabled, cron_expression, _created_at, _updated_at) VALUES ('legacy-plan', '旧共享计划', 'template', '00000000-0000-4000-8000-000000000002', '本地巡检员', 1, '0 9 * * *', 'now', 'now');
+      INSERT INTO check_plans (id, name, template_id, executor_id, executor_name, enabled, cron_expression, _created_at, _updated_at) VALUES ('personal-plan', '个人计划', 'template', 'personal-user', '个人用户', 1, '0 9 * * *', 'now', 'now');
+      INSERT INTO check_tasks (id, task_no, plan_id, period_key, executor_id, executor_name, executor_name_th, planned_date, deadline, status, items, submitted_at, _created_at, _updated_at) VALUES ('completed-task', 'T-HISTORY', 'legacy-plan', 'history', '00000000-0000-4000-8000-000000000002', '历史巡检员', 'ผู้ตรวจสอบเดิม', '2026-12-01', '2026-12-01T10:00:00Z', 'completed', '[{"name":"历史项目","nameTh":"รายการเดิม"}]', '2026-12-01T09:30:00Z', 'now', 'now');
+      INSERT INTO check_tasks (id, task_no, plan_id, period_key, executor_id, executor_name, planned_date, deadline, status, _created_at, _updated_at) VALUES ('pending-task', 'T-PENDING', 'legacy-plan', 'pending', '00000000-0000-4000-8000-000000000002', '历史巡检员', '2026-12-02', '2026-12-02T10:00:00Z', 'overdue', 'now', 'now');
+      INSERT INTO exception_orders (id, order_no, task_id, level, description, reporter_id, reporter_name, reporter_name_th, handler_id, handler_name, status, closed_at, _created_at, _updated_at) VALUES ('closed-exception', 'E-HISTORY', 'completed-task', 'normal', '历史描述', 'personal-user', '报告人', 'ผู้รายงานเดิม', '00000000-0000-4000-8000-000000000002', '历史处理人', 'closed', '2026-12-01T11:00:00Z', 'now', 'now');
+    `);
+    const taskBefore = legacy.prepare("SELECT * FROM check_tasks WHERE id = 'completed-task'").get();
+    const exceptionBefore = legacy.prepare("SELECT * FROM exception_orders WHERE id = 'closed-exception'").get();
+    legacy.close();
+
+    const migrated = createLocalDatabase(path);
+    migrated.close();
+    const sqlite = new Database(path);
+    try {
+      expect(sqlite.pragma('user_version', { simple: true })).toBe(4);
+      const userColumns = sqlite.prepare('PRAGMA table_info(users)').all() as Array<{ name: string; dflt_value: string | null }>;
+      expect(userColumns).toEqual(expect.arrayContaining([
+        expect.objectContaining({ name: 'must_change_password', dflt_value: '0' }),
+        expect.objectContaining({ name: 'session_version', dflt_value: '0' }),
+      ]));
+      expect(sqlite.prepare('SELECT id, enabled FROM users ORDER BY id').all()).toEqual([
+        { id: '00000000-0000-4000-8000-000000000001', enabled: 0 },
+        { id: '00000000-0000-4000-8000-000000000002', enabled: 0 },
+        { id: 'personal-user', enabled: 1 },
+      ]);
+      expect(sqlite.prepare('SELECT id, enabled FROM check_plans ORDER BY id').all()).toEqual([
+        { id: '40000000-0000-4000-8000-000000000001', enabled: 0 },
+        { id: 'legacy-plan', enabled: 0 },
+        { id: 'personal-plan', enabled: 1 },
+      ]);
+      expect(sqlite.prepare("SELECT * FROM check_tasks WHERE id = 'completed-task'").get()).toEqual(taskBefore);
+      expect(sqlite.prepare("SELECT status FROM check_tasks WHERE id = 'pending-task'").get()).toEqual({ status: 'overdue' });
+      expect(sqlite.prepare("SELECT * FROM exception_orders WHERE id = 'closed-exception'").get()).toEqual(exceptionBefore);
+      const assignmentColumns = (sqlite.prepare('PRAGMA table_info(assignment_events)').all() as Array<{ name: string }>).map((column) => column.name);
+      expect(assignmentColumns).toEqual(expect.arrayContaining(['id', 'entity_type', 'entity_id', 'from_user_id', 'to_user_id', 'actor_user_id', '_created_at']));
+    } finally {
+      sqlite.close();
+    }
+
+    const reopened = createLocalDatabase(path);
+    reopened.close();
+    const afterRestart = new Database(path);
+    expect(afterRestart.prepare('SELECT id, enabled FROM users ORDER BY id').all()).toEqual([
+      { id: '00000000-0000-4000-8000-000000000001', enabled: 0 },
+      { id: '00000000-0000-4000-8000-000000000002', enabled: 0 },
+      { id: 'personal-user', enabled: 1 },
+    ]);
+    expect(afterRestart.prepare('SELECT COUNT(*) AS count FROM assignment_events').get()).toEqual({ count: 0 });
+    afterRestart.close();
+    rmSync(directory, { recursive: true, force: true });
+  });
 });

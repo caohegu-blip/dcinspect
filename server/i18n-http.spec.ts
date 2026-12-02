@@ -10,7 +10,11 @@ import { AppModule } from './app.module';
 import { validationExceptionFactory } from './common/validation';
 import { LOCAL_DATABASE, type LocalDatabase } from './database/database';
 import { checkItems, checkTasks, exceptionOrders } from './database/schema';
+import { AuthService } from './modules/auth/auth.service';
 import type { TaskCheckItem } from '@shared/api.interface';
+
+const TEST_ADMIN_ID = '11111111-1111-4111-8111-111111111111';
+const TEST_INSPECTOR_ID = '22222222-2222-4222-8222-222222222222';
 
 const SEED_ROOM_ID = '20000000-0000-4000-8000-000000000001';
 const SEED_TEMPLATE_ID = '30000000-0000-4000-8000-000000000001';
@@ -33,8 +37,11 @@ describe('bilingual HTTP errors', () => {
     app.getHttpAdapter().get('/test-unknown', () => { throw new Error('secret-token/password'); });
     await app.init();
     db = app.get(LOCAL_DATABASE);
-    adminToken = await token('admin', 'Admin123!');
-    inspectorToken = await token('inspector', 'Inspector123!');
+    const auth = app.get(AuthService);
+    await auth.createUser({ id: TEST_ADMIN_ID, username: 'test-admin', password: 'TestAdminPass#2026', name: '测试管理员', employeeId: 'TEST-ADMIN', role: 'admin' });
+    await auth.createUser({ id: TEST_INSPECTOR_ID, username: 'test-inspector', password: 'TestInspectorPass#2026', name: '测试巡检员', employeeId: 'TEST-INSPECTOR', role: 'inspector' });
+    adminToken = await token('test-admin', 'TestAdminPass#2026');
+    inspectorToken = await token('test-inspector', 'TestInspectorPass#2026');
   });
 
   afterAll(async () => app.close());
@@ -86,8 +93,8 @@ describe('bilingual HTTP errors', () => {
       roomName: '测试机房',
       frequency: 'cron',
       periodKey: `http:${id}`,
-      executorId: '00000000-0000-4000-8000-000000000002',
-      executorName: '本地巡检员',
+      executorId: TEST_INSPECTOR_ID,
+      executorName: '测试巡检员',
       plannedDate: '2026-12-01',
       deadline: now,
       status: 'pending',

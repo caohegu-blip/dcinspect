@@ -1,4 +1,3 @@
-import { randomUUID } from 'node:crypto';
 import {
   HttpStatus,
   Inject,
@@ -36,7 +35,7 @@ export class AuthService implements OnModuleInit {
   ) {}
 
   async onModuleInit(): Promise<void> {
-    await this.ensureDefaultAccounts();
+    await this.ensurePatrolSeedData();
   }
 
   async createUser(input: LocalUser & { password: string }): Promise<LocalUser> {
@@ -60,35 +59,10 @@ export class AuthService implements OnModuleInit {
     return this.toLocalUser(input);
   }
 
-  async ensureDefaultAccounts(): Promise<void> {
+  async ensurePatrolSeedData(): Promise<void> {
     // Backfill legacy nulls once; later nulls are intentional clears and must survive restarts.
     const repairId = 'bilingual-default-seeds-v2';
     const repairLegacy = !this.db.select().from(seedRepairMarkers).where(eq(seedRepairMarkers.id, repairId)).get();
-    const defaults: Array<LocalUser & { password: string }> = [
-      {
-        id: '00000000-0000-4000-8000-000000000001',
-        username: 'admin',
-        password: 'Admin123!',
-        name: '本地管理员',
-        nameTh: 'ผู้ดูแลระบบท้องถิ่น',
-        employeeId: 'LOCAL-ADMIN',
-        role: 'admin',
-      },
-      {
-        id: '00000000-0000-4000-8000-000000000002',
-        username: 'inspector',
-        password: 'Inspector123!',
-        name: '本地巡检员',
-        nameTh: 'ผู้ตรวจสอบท้องถิ่น',
-        employeeId: 'LOCAL-INSPECTOR',
-        role: 'inspector',
-      },
-    ];
-    for (const user of defaults) {
-      const existing = this.db.select({ id: users.id, nameTh: users.nameTh, createdAt: users.createdAt, updatedAt: users.updatedAt }).from(users).where(eq(users.username, user.username)).get();
-      if (!existing) await this.createUser(user);
-      else if (repairLegacy && existing.id === user.id && existing.createdAt === existing.updatedAt && !existing.nameTh) this.db.update(users).set({ nameTh: user.nameTh ?? null }).where(eq(users.id, existing.id)).run();
-    }
     this.seedPatrolData(repairLegacy);
     this.db.insert(seedRepairMarkers).values({ id: repairId }).onConflictDoNothing().run();
   }
@@ -170,7 +144,7 @@ export class AuthService implements OnModuleInit {
     if (!template) this.db.insert(checkTemplates).values({ id: templateId, name: '标准机房日常巡检', nameTh: 'แบบตรวจสอบห้องเซิร์ฟเวอร์ประจำวันมาตรฐาน', description: '本地初始化模板', descriptionTh: 'เทมเพลตเริ่มต้นสำหรับการตรวจสอบประจำวัน', itemIds, enabled: true, createdAt: now, updatedAt: now }).run();
     else if (repairLegacy && template.createdAt === template.updatedAt) this.db.update(checkTemplates).set({ nameTh: template.nameTh ?? 'แบบตรวจสอบห้องเซิร์ฟเวอร์ประจำวันมาตรฐาน', descriptionTh: template.descriptionTh ?? 'เทมเพลตเริ่มต้นสำหรับการตรวจสอบประจำวัน' }).where(eq(checkTemplates.id, templateId)).run();
     const plan = this.db.select().from(checkPlans).where(eq(checkPlans.id, planId)).get();
-    if (!plan) this.db.insert(checkPlans).values({ id: planId, name: '每日机房巡检', nameTh: 'การตรวจสอบห้องเซิร์ฟเวอร์ประจำวัน', templateId, executorId: '00000000-0000-4000-8000-000000000002', executorName: '本地巡检员', executorNameTh: 'ผู้ตรวจสอบท้องถิ่น', deadlineHours: 2, enabled: true, roomIds: [roomId], cronExpression: '0 9 * * *', createdAt: now, updatedAt: now }).run();
+    if (!plan) this.db.insert(checkPlans).values({ id: planId, name: '每日机房巡检', nameTh: 'การตรวจสอบห้องเซิร์ฟเวอร์ประจำวัน', templateId, executorId: '00000000-0000-4000-8000-000000000002', executorName: '本地巡检员', executorNameTh: 'ผู้ตรวจสอบท้องถิ่น', deadlineHours: 2, enabled: false, roomIds: [roomId], cronExpression: '0 9 * * *', createdAt: now, updatedAt: now }).run();
     else if (repairLegacy && plan.createdAt === plan.updatedAt) this.db.update(checkPlans).set({ nameTh: plan.nameTh ?? 'การตรวจสอบห้องเซิร์ฟเวอร์ประจำวัน', executorNameTh: plan.executorNameTh ?? 'ผู้ตรวจสอบท้องถิ่น' }).where(eq(checkPlans.id, planId)).run();
   }
 

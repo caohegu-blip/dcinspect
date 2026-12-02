@@ -20,9 +20,21 @@ export const users = sqliteTable('users', {
   employeeId: text('employee_id').notNull().unique(),
   role: text('role', { enum: ['admin', 'inspector'] }).notNull(),
   enabled: integer('enabled', { mode: 'boolean' }).notNull().default(true),
+  mustChangePassword: integer('must_change_password', { mode: 'boolean' }).notNull().default(false),
+  sessionVersion: integer('session_version').notNull().default(0),
   createdAt: createdAt(),
   updatedAt: updatedAt(),
 });
+
+export const assignmentEvents = sqliteTable('assignment_events', {
+  id: id(),
+  entityType: text('entity_type', { enum: ['task', 'exception'] }).notNull(),
+  entityId: text('entity_id').notNull(),
+  fromUserId: text('from_user_id'),
+  toUserId: text('to_user_id').notNull(),
+  actorUserId: text('actor_user_id').notNull(),
+  createdAt: createdAt(),
+}, (table) => [index('idx_assignment_events_entity').on(table.entityType, table.entityId)]);
 
 export const exceptionOrders = sqliteTable('exception_orders', {
   id: id(),

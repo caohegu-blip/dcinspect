@@ -8,10 +8,10 @@ export const LOCAL_DATABASE = Symbol('LOCAL_DATABASE');
 export type LocalDatabase = BetterSQLite3Database<typeof schema>;
 export interface LocalDatabaseHandle { db: LocalDatabase; close(): void }
 
-const CURRENT_SCHEMA_VERSION = 3;
+const CURRENT_SCHEMA_VERSION = 4;
 const CREATE_SCHEMA_SQL = `
 CREATE TABLE IF NOT EXISTS seed_repair_markers (id TEXT PRIMARY KEY);
-CREATE TABLE IF NOT EXISTS users (id TEXT PRIMARY KEY, username TEXT NOT NULL UNIQUE, password_hash TEXT NOT NULL, name TEXT NOT NULL, name_th TEXT, employee_id TEXT NOT NULL UNIQUE, role TEXT NOT NULL, enabled INTEGER NOT NULL DEFAULT 1, _created_at TEXT NOT NULL, _updated_at TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS users (id TEXT PRIMARY KEY, username TEXT NOT NULL UNIQUE, password_hash TEXT NOT NULL, name TEXT NOT NULL, name_th TEXT, employee_id TEXT NOT NULL UNIQUE, role TEXT NOT NULL, enabled INTEGER NOT NULL DEFAULT 1, must_change_password INTEGER NOT NULL DEFAULT 0, session_version INTEGER NOT NULL DEFAULT 0, _created_at TEXT NOT NULL, _updated_at TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS rooms (id TEXT PRIMARY KEY, code TEXT NOT NULL, name TEXT NOT NULL, name_th TEXT, address TEXT, address_th TEXT, lat TEXT, lng TEXT, owner_id TEXT, owner_name TEXT, owner_name_th TEXT, enabled INTEGER NOT NULL DEFAULT 1, _created_at TEXT NOT NULL, _created_by TEXT, _updated_at TEXT NOT NULL, _updated_by TEXT);
 CREATE TABLE IF NOT EXISTS check_items (id TEXT PRIMARY KEY, code TEXT NOT NULL, name TEXT NOT NULL, name_th TEXT, category TEXT NOT NULL, category_th TEXT, standard TEXT, standard_th TEXT, method TEXT, method_th TEXT, result_type TEXT NOT NULL DEFAULT 'normal_abnormal', unit TEXT, min_value TEXT, max_value TEXT, required INTEGER NOT NULL DEFAULT 1, photo_mode TEXT NOT NULL DEFAULT 'none', photo_count INTEGER NOT NULL DEFAULT 1, exception_level TEXT NOT NULL DEFAULT 'normal', sort INTEGER NOT NULL DEFAULT 0, enabled INTEGER NOT NULL DEFAULT 1, _created_at TEXT NOT NULL, _created_by TEXT, _updated_at TEXT NOT NULL, _updated_by TEXT);
 CREATE TABLE IF NOT EXISTS check_templates (id TEXT PRIMARY KEY, name TEXT NOT NULL, name_th TEXT, description TEXT, description_th TEXT, item_ids TEXT NOT NULL DEFAULT '[]', enabled INTEGER NOT NULL DEFAULT 1, _created_at TEXT NOT NULL, _created_by TEXT, _updated_at TEXT NOT NULL, _updated_by TEXT);
@@ -20,12 +20,14 @@ CREATE TABLE IF NOT EXISTS check_tasks (id TEXT PRIMARY KEY, task_no TEXT NOT NU
 CREATE INDEX IF NOT EXISTS idx_check_tasks_executor_date ON check_tasks(executor_id, planned_date);
 CREATE TABLE IF NOT EXISTS exception_orders (id TEXT PRIMARY KEY, order_no TEXT NOT NULL, task_id TEXT, task_no TEXT, room_name TEXT, room_name_th TEXT, item_name TEXT, item_name_th TEXT, level TEXT NOT NULL, description TEXT NOT NULL, photos TEXT NOT NULL DEFAULT '[]', reporter_id TEXT NOT NULL, reporter_name TEXT NOT NULL, reporter_name_th TEXT, handler_id TEXT, handler_name TEXT, handler_name_th TEXT, handle_note TEXT, handle_photos TEXT NOT NULL DEFAULT '[]', status TEXT NOT NULL DEFAULT 'open', acceptor_id TEXT, acceptor_name TEXT, acceptor_name_th TEXT, accept_note TEXT, closed_at TEXT, _created_at TEXT NOT NULL, _created_by TEXT, _updated_at TEXT NOT NULL, _updated_by TEXT);
 CREATE INDEX IF NOT EXISTS idx_exception_orders_status ON exception_orders(status);
+CREATE TABLE IF NOT EXISTS assignment_events (id TEXT PRIMARY KEY, entity_type TEXT NOT NULL, entity_id TEXT NOT NULL, from_user_id TEXT, to_user_id TEXT NOT NULL, actor_user_id TEXT NOT NULL, _created_at TEXT NOT NULL);
+CREATE INDEX IF NOT EXISTS idx_assignment_events_entity ON assignment_events(entity_type, entity_id);
 CREATE TABLE IF NOT EXISTS inspection_records (id TEXT PRIMARY KEY, room_name TEXT NOT NULL, inspector_id TEXT NOT NULL, inspector_name TEXT NOT NULL, status TEXT NOT NULL, remark TEXT, items TEXT NOT NULL DEFAULT '[]', _created_at TEXT NOT NULL, _created_by TEXT, _updated_at TEXT NOT NULL, _updated_by TEXT);
 CREATE INDEX IF NOT EXISTS idx_inspection_records_created_at ON inspection_records(_created_at);
 `;
 
 const MIGRATION_COLUMNS: Record<string, string[]> = {
-  users: ['name_th TEXT'], rooms: ['name_th TEXT', 'address_th TEXT', 'owner_name_th TEXT'],
+  users: ['name_th TEXT', 'must_change_password INTEGER NOT NULL DEFAULT 0', 'session_version INTEGER NOT NULL DEFAULT 0'], rooms: ['name_th TEXT', 'address_th TEXT', 'owner_name_th TEXT'],
   check_items: ['name_th TEXT', 'category_th TEXT', 'standard_th TEXT', 'method_th TEXT'],
   check_templates: ['name_th TEXT', 'description_th TEXT'], check_plans: ['name_th TEXT', 'executor_name_th TEXT'],
   check_tasks: ['plan_name_th TEXT', 'room_name_th TEXT', 'executor_name_th TEXT'],
@@ -41,6 +43,10 @@ function migrateSchema(sqlite: Database.Database): void {
       if (!columns.has(column)) sqlite.exec(`ALTER TABLE ${table} ADD COLUMN ${definition}`);
     }
   }
+  if (current < 4) {
+    sqlite.prepare("UPDATE users SET enabled = 0 WHERE id IN ('00000000-0000-4000-8000-000000000001', '00000000-0000-4000-8000-000000000002')").run();
+    sqlite.prepare("UPDATE check_plans SET enabled = 0 WHERE id = '40000000-0000-4000-8000-000000000001' OR executor_id IN ('00000000-0000-4000-8000-000000000001', '00000000-0000-4000-8000-000000000002')").run();
+  }
   if (current < CURRENT_SCHEMA_VERSION) sqlite.pragma(`user_version = ${CURRENT_SCHEMA_VERSION}`);
 }
 
@@ -49,8 +55,10 @@ export function createLocalDatabase(path: string): LocalDatabaseHandle {
   const sqlite = new Database(path);
   sqlite.pragma('foreign_keys = ON');
   sqlite.pragma('journal_mode = WAL');
-  sqlite.exec(CREATE_SCHEMA_SQL);
-  migrateSchema(sqlite);
+  sqlite.transaction(() => {
+    sqlite.exec(CREATE_SCHEMA_SQL);
+    migrateSchema(sqlite);
+  })();
   return { db: drizzle(sqlite, { schema }), close: () => sqlite.close() };
 }
 

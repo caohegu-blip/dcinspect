@@ -62,8 +62,8 @@ describe('AuthService', () => {
     const first = createLocalDatabase(path);
     first.db.update(checkItems).set({ nameTh: 'ชื่อไทยที่กำหนดเอง', categoryTh: 'หมวดไทยที่กำหนดเอง', standardTh: 'มาตรฐานไทยที่กำหนดเอง', methodTh: 'วิธีไทยที่กำหนดเอง' }).where(eq(checkItems.id, '10000000-0000-4000-8000-000000000001')).run();
     const service = new AuthService(first.db, new JwtService({ secret: 'test-secret' }));
-    await service.ensureDefaultAccounts();
-    await service.ensureDefaultAccounts();
+    await service.ensurePatrolSeedData();
+    await service.ensurePatrolSeedData();
     const custom = first.db.select().from(checkItems).where(eq(checkItems.id, '10000000-0000-4000-8000-000000000001')).get();
     const randomCustom = first.db.select().from(checkItems).where(eq(checkItems.id, randomItemId)).get();
     expect(custom).toMatchObject({ name: '自定义中文项目', nameTh: 'ชื่อไทยที่กำหนดเอง', categoryTh: 'หมวดไทยที่กำหนดเอง', standardTh: 'มาตรฐานไทยที่กำหนดเอง', methodTh: 'วิธีไทยที่กำหนดเอง' });
@@ -75,11 +75,11 @@ describe('AuthService', () => {
     expect(first.db.select().from(checkPlans).get({ id: '40000000-0000-4000-8000-000000000001' })).toMatchObject({ nameTh: expect.any(String), executorNameTh: expect.any(String) });
     first.close();
     const sqlite = new Database(path);
-    expect(sqlite.pragma('user_version', { simple: true })).toBe(3);
+    expect(sqlite.pragma('user_version', { simple: true })).toBe(4);
     sqlite.close();
     const reopened = createLocalDatabase(path);
     const reopenedService = new AuthService(reopened.db, new JwtService({ secret: 'test-secret' }));
-    await reopenedService.ensureDefaultAccounts();
+    await reopenedService.ensurePatrolSeedData();
     expect(reopened.db.select().from(checkItems).where(eq(checkItems.id, '10000000-0000-4000-8000-000000000001')).get()?.nameTh).toBe('ชื่อไทยที่กำหนดเอง');
     const task = { id: randomUUID(), taskNo: 'SEED-TASK', planId: 'seed-plan', periodKey: 'same', executorId: 'seed-user', plannedDate: '2026-12-01', deadline: '2026-12-01T09:00:00Z', items: [] };
     reopened.db.insert(checkTasks).values(task).run();
@@ -94,7 +94,7 @@ describe('AuthService', () => {
     let reopened: ReturnType<typeof createLocalDatabase> | undefined;
     try {
       const first = createLocalDatabase(path);
-      await new AuthService(first.db, new JwtService({ secret: 'test-secret' })).ensureDefaultAccounts();
+      await new AuthService(first.db, new JwtService({ secret: 'test-secret' })).ensurePatrolSeedData();
       // Simulate upgrading an older bilingual database whose seed marker did not yet exist.
       first.db.delete(seedRepairMarkers).run();
       const changedAt = '2026-12-02T00:00:00.000Z';
@@ -102,16 +102,14 @@ describe('AuthService', () => {
       first.db.update(rooms).set({ addressTh: null, updatedAt: changedAt }).where(eq(rooms.id, '20000000-0000-4000-8000-000000000001')).run();
       first.db.update(checkTemplates).set({ descriptionTh: null, updatedAt: changedAt }).where(eq(checkTemplates.id, '30000000-0000-4000-8000-000000000001')).run();
       first.db.update(checkPlans).set({ nameTh: null, updatedAt: changedAt }).where(eq(checkPlans.id, '40000000-0000-4000-8000-000000000001')).run();
-      first.db.update(users).set({ nameTh: null, updatedAt: changedAt }).where(eq(users.id, '00000000-0000-4000-8000-000000000001')).run();
       first.close();
 
       reopened = createLocalDatabase(path);
-      await new AuthService(reopened.db, new JwtService({ secret: 'test-secret' })).ensureDefaultAccounts();
+      await new AuthService(reopened.db, new JwtService({ secret: 'test-secret' })).ensurePatrolSeedData();
       expect(reopened.db.select().from(checkItems).where(eq(checkItems.id, '10000000-0000-4000-8000-000000000001')).get()?.standardTh).toBeNull();
       expect(reopened.db.select().from(rooms).where(eq(rooms.id, '20000000-0000-4000-8000-000000000001')).get()?.addressTh).toBeNull();
       expect(reopened.db.select().from(checkTemplates).where(eq(checkTemplates.id, '30000000-0000-4000-8000-000000000001')).get()?.descriptionTh).toBeNull();
       expect(reopened.db.select().from(checkPlans).where(eq(checkPlans.id, '40000000-0000-4000-8000-000000000001')).get()?.nameTh).toBeNull();
-      expect(reopened.db.select().from(users).where(eq(users.id, '00000000-0000-4000-8000-000000000001')).get()?.nameTh).toBeNull();
     } finally {
       reopened?.close();
       rmSync(directory, { recursive: true, force: true });
@@ -121,7 +119,7 @@ describe('AuthService', () => {
   it('seeds Thai instructions with each item’s actual inspection criteria and method', async () => {
     const database = createLocalDatabase(':memory:');
     try {
-      await new AuthService(database.db, new JwtService({ secret: 'test-secret' })).ensureDefaultAccounts();
+      await new AuthService(database.db, new JwtService({ secret: 'test-secret' })).ensurePatrolSeedData();
       const items = database.db.select().from(checkItems).all();
       expect(items).toHaveLength(20);
       expect(items.every((item) => item.standardTh && item.methodTh)).toBe(true);
@@ -139,11 +137,11 @@ describe('AuthService', () => {
     const database = createLocalDatabase(':memory:');
     try {
       const service = new AuthService(database.db, new JwtService({ secret: 'test-secret' }));
-      await service.ensureDefaultAccounts();
+      await service.ensurePatrolSeedData();
       database.db.delete(seedRepairMarkers).run();
       database.db.update(checkItems).set({ standardTh: 'ตรวจสอบตามมาตรฐานที่กำหนด', methodTh: 'ตรวจสอบหน้างาน' }).where(eq(checkItems.id, '10000000-0000-4000-8000-000000000001')).run();
       database.db.update(checkItems).set({ standardTh: 'มาตรฐานที่กำหนดเอง' }).where(eq(checkItems.id, '10000000-0000-4000-8000-000000000002')).run();
-      await service.ensureDefaultAccounts();
+      await service.ensurePatrolSeedData();
       const temperature = database.db.select().from(checkItems).where(eq(checkItems.id, '10000000-0000-4000-8000-000000000001')).get();
       const airCon = database.db.select().from(checkItems).where(eq(checkItems.id, '10000000-0000-4000-8000-000000000002')).get();
       expect(temperature?.standardTh).toMatch(/18.*27.*40.*60/);
@@ -154,15 +152,16 @@ describe('AuthService', () => {
     }
   });
 
-  it('creates the default administrator on an empty local database', async () => {
+  it('seeds patrol reference data without creating shared accounts', async () => {
     const database = createLocalDatabase(':memory:');
     const service = new AuthService(database.db, new JwtService({ secret: 'test-secret' }));
 
-    await service.ensureDefaultAccounts();
+    await service.ensurePatrolSeedData();
+    await service.ensurePatrolSeedData();
 
-    await expect(service.login('admin', 'Admin123!')).resolves.toMatchObject({
-      user: { role: 'admin' },
-    });
+    expect(database.db.select().from(users).all()).toEqual([]);
+    expect(database.db.select().from(checkItems).all()).toHaveLength(20);
+    expect(database.db.select().from(checkPlans).where(eq(checkPlans.id, '40000000-0000-4000-8000-000000000001')).get()).toMatchObject({ enabled: false });
     database.close();
   });
 
