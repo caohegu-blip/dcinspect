@@ -2,7 +2,8 @@ import { axiosForBackend } from './http';
 import type {
   CheckPlan,
   PlanListResponse,
-  SavePlanRequest,
+  CreatePlanRequest,
+  UpdatePlanRequest,
 } from '@shared/api.interface';
 
 export async function listPlans(): Promise<CheckPlan[]> {
@@ -10,14 +11,14 @@ export async function listPlans(): Promise<CheckPlan[]> {
   return res.data.items;
 }
 
-export async function createPlan(payload: SavePlanRequest): Promise<CheckPlan> {
+export async function createPlan(payload: CreatePlanRequest): Promise<CheckPlan> {
   const res = await axiosForBackend.post<CheckPlan>('/api/plans', payload);
   return res.data;
 }
 
 export async function updatePlan(
   id: string,
-  payload: Partial<SavePlanRequest>,
+  payload: UpdatePlanRequest,
 ): Promise<CheckPlan> {
   const res = await axiosForBackend.patch<CheckPlan>(`/api/plans/${id}`, payload);
   return res.data;

@@ -4,7 +4,7 @@ import { Modal } from '@client/src/components/Modal';
 import { errorMessage, listLocalUsers, localizedError, type LocalProfile } from '@client/src/api/http';
 import { useLocalizedField } from '@client/src/hooks/use-localized-field';
 import { bilingualPriorityClass, formatNumber } from '@client/src/utils/format-locale';
-import { buildPlanPayload, type PlanMaintenancePayload } from '../form-payloads';
+import { buildPlanCreatePayload, buildPlanUpdatePayload, type PlanMaintenancePayload } from '../form-payloads';
 import type { CheckPlan, CheckTemplate, MachineRoom } from '@shared/api.interface';
 import { isValidCronExpression } from '@shared/cron';
 
@@ -32,12 +32,15 @@ export default function PlansFormDialog({ open, initial, rooms, templates, onOpe
     if (!Number.isFinite(hours) || hours <= 0) { setError(localizedError('deadlinePositive', 'validation')); return; }
     const user = users.find((item) => item.id === form.executorId);
     if (!user) { setError(localizedError('executorInvalid', 'validation')); return; }
-    setBusy(true);
-    setError(null);
+    setBusy(true); setError(null);
     try {
-      await onSubmit(buildPlanPayload({ name: form.name, nameTh: form.nameTh, roomIds: form.roomIds, templateId: form.templateId, cronExpression: form.cronExpression, executorId: user.id, executorName: user.name, executorNameTh: user.nameTh, deadlineHours: hours }, !initial));
+      const value = { name: form.name, nameTh: form.nameTh, roomIds: form.roomIds, templateId: form.templateId, cronExpression: form.cronExpression, executorId: user.id, executorName: user.name, executorNameTh: user.nameTh, deadlineHours: hours };
+      await onSubmit(initial
+        ? { mode: 'update', payload: buildPlanUpdatePayload(value) }
+        : { mode: 'create', payload: buildPlanCreatePayload(value) });
       onOpenChange(false);
-    } catch (saveError) { setError(saveError); }
+    }
+    catch (saveError) { setError(saveError); }
     finally { setBusy(false); }
   }
 

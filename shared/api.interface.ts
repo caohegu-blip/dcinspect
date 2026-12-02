@@ -8,6 +8,10 @@ export type ExceptionLevel = 'normal' | 'important' | 'urgent';
 export type TaskStatus = 'pending' | 'completed' | 'overdue';
 export type ExceptionStatus = 'open' | 'processing' | 'checking' | 'closed';
 
+type ClearableUpdate<T, K extends keyof T> = Omit<Partial<T>, K> & {
+  [P in K]?: T[P] | null;
+};
+
 export interface LocalProfile {
   id: string;
   name: string;
@@ -35,7 +39,7 @@ export interface MachineRoom {
 export interface RoomListResponse {
   items: MachineRoom[];
 }
-export interface SaveRoomRequest {
+export interface CreateRoomRequest {
   code: string;
   name: string;
   nameTh: string;
@@ -48,6 +52,8 @@ export interface SaveRoomRequest {
   ownerNameTh?: string;
   enabled?: boolean;
 }
+export type UpdateRoomRequest = ClearableUpdate<CreateRoomRequest,
+  'nameTh' | 'address' | 'addressTh' | 'lat' | 'lng' | 'ownerId' | 'ownerName' | 'ownerNameTh'>;
 
 export interface CheckItemDef {
   id: string;
@@ -74,7 +80,7 @@ export interface CheckItemDef {
 export interface CheckItemListResponse {
   items: CheckItemDef[];
 }
-export interface SaveCheckItemRequest {
+export interface CreateCheckItemRequest {
   code: string;
   name: string;
   nameTh: string;
@@ -95,6 +101,8 @@ export interface SaveCheckItemRequest {
   sort: number;
   enabled?: boolean;
 }
+export type UpdateCheckItemRequest = ClearableUpdate<CreateCheckItemRequest,
+  'nameTh' | 'categoryTh' | 'standard' | 'standardTh' | 'method' | 'methodTh' | 'unit' | 'minValue' | 'maxValue'>;
 
 export interface CheckTemplate {
   id: string;
@@ -109,7 +117,7 @@ export interface CheckTemplate {
 export interface TemplateListResponse {
   items: CheckTemplate[];
 }
-export interface SaveTemplateRequest {
+export interface CreateTemplateRequest {
   name: string;
   nameTh: string;
   description?: string;
@@ -117,6 +125,8 @@ export interface SaveTemplateRequest {
   itemIds: string[];
   enabled?: boolean;
 }
+export type UpdateTemplateRequest = ClearableUpdate<CreateTemplateRequest,
+  'nameTh' | 'description' | 'descriptionTh'>;
 
 export interface CheckPlan {
   id: string;
@@ -139,7 +149,7 @@ export interface CheckPlan {
 export interface PlanListResponse {
   items: CheckPlan[];
 }
-export interface SavePlanRequest {
+export interface CreatePlanRequest {
   name: string;
   nameTh: string;
   roomIds: string[];
@@ -147,10 +157,11 @@ export interface SavePlanRequest {
   cronExpression: string;
   executorId: string;
   executorName: string;
-  executorNameTh?: string | null;
+  executorNameTh?: string;
   deadlineHours: number;
   enabled?: boolean;
 }
+export type UpdatePlanRequest = ClearableUpdate<CreatePlanRequest, 'nameTh' | 'executorNameTh'>;
 
 export interface TaskCheckItem {
   itemId: string;

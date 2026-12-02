@@ -12,7 +12,8 @@ import {
 import { checkPlans, rooms } from '@server/database/schema';
 import type {
   MachineRoom,
-  SaveRoomRequest,
+  CreateRoomRequest,
+  UpdateRoomRequest,
 } from '@shared/api.interface';
 
 type RoomRow = typeof rooms.$inferSelect;
@@ -49,7 +50,7 @@ export class RoomsService {
     return rows.map((row: RoomRow) => this.toRoom(row));
   }
 
-  async create(dto: SaveRoomRequest): Promise<MachineRoom> {
+  async create(dto: CreateRoomRequest): Promise<MachineRoom> {
     const values: typeof rooms.$inferInsert = {
       code: dto.code,
       name: dto.name,
@@ -73,7 +74,7 @@ export class RoomsService {
   async update(
     id: string,
     userId: string,
-    dto: Partial<SaveRoomRequest>,
+    dto: UpdateRoomRequest,
   ): Promise<MachineRoom> {
     const patch: Partial<typeof rooms.$inferInsert> = {};
     if (dto.code !== undefined) patch.code = dto.code;

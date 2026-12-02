@@ -4,7 +4,7 @@ import { Modal } from '@client/src/components/Modal';
 import { errorMessage, listLocalUsers, localizedError, type LocalProfile } from '@client/src/api/http';
 import { useLocalizedField } from '@client/src/hooks/use-localized-field';
 import { bilingualPriorityClass } from '@client/src/utils/format-locale';
-import { buildRoomPayload, type RoomMaintenancePayload } from '../form-payloads';
+import { buildRoomCreatePayload, buildRoomUpdatePayload, type RoomMaintenancePayload } from '../form-payloads';
 import type { MachineRoom } from '@shared/api.interface';
 
 export default function RoomsFormDialog({ open, initial, onOpenChange, onSubmit }: { open: boolean; initial: MachineRoom | null; onOpenChange: (open: boolean) => void; onSubmit: (payload: RoomMaintenancePayload) => Promise<void> }) {
@@ -21,7 +21,10 @@ export default function RoomsFormDialog({ open, initial, onOpenChange, onSubmit 
     const owner = users.find((user) => user.id === form.ownerId);
     setBusy(true); setError(null);
     try {
-      await onSubmit(buildRoomPayload({ ...form, ownerId: owner?.id, ownerName: owner?.name, ownerNameTh: owner?.nameTh ?? undefined }, !initial));
+      const value = { ...form, ownerId: owner?.id, ownerName: owner?.name, ownerNameTh: owner?.nameTh ?? undefined };
+      await onSubmit(initial
+        ? { mode: 'update', payload: buildRoomUpdatePayload(value) }
+        : { mode: 'create', payload: buildRoomCreatePayload(value) });
       onOpenChange(false);
     } catch (saveError) { setError(saveError); }
     finally { setBusy(false); }

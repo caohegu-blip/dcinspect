@@ -2,7 +2,8 @@ import { axiosForBackend } from './http';
 import type {
   MachineRoom,
   RoomListResponse,
-  SaveRoomRequest,
+  CreateRoomRequest,
+  UpdateRoomRequest,
 } from '@shared/api.interface';
 
 export async function listRooms(): Promise<MachineRoom[]> {
@@ -10,14 +11,14 @@ export async function listRooms(): Promise<MachineRoom[]> {
   return res.data.items;
 }
 
-export async function createRoom(payload: SaveRoomRequest): Promise<MachineRoom> {
+export async function createRoom(payload: CreateRoomRequest): Promise<MachineRoom> {
   const res = await axiosForBackend.post<MachineRoom>('/api/rooms', payload);
   return res.data;
 }
 
 export async function updateRoom(
   id: string,
-  payload: Partial<SaveRoomRequest>,
+  payload: UpdateRoomRequest,
 ): Promise<MachineRoom> {
   const res = await axiosForBackend.patch<MachineRoom>(`/api/rooms/${id}`, payload);
   return res.data;

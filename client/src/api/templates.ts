@@ -1,7 +1,8 @@
 import { axiosForBackend } from './http';
 import type {
   CheckTemplate,
-  SaveTemplateRequest,
+  CreateTemplateRequest,
+  UpdateTemplateRequest,
   TemplateListResponse,
 } from '@shared/api.interface';
 
@@ -16,7 +17,7 @@ export async function getTemplate(id: string): Promise<CheckTemplate> {
 }
 
 export async function createTemplate(
-  payload: SaveTemplateRequest,
+  payload: CreateTemplateRequest,
 ): Promise<CheckTemplate> {
   const res = await axiosForBackend.post<CheckTemplate>('/api/templates', payload);
   return res.data;
@@ -24,7 +25,7 @@ export async function createTemplate(
 
 export async function updateTemplate(
   id: string,
-  payload: Partial<SaveTemplateRequest>,
+  payload: UpdateTemplateRequest,
 ): Promise<CheckTemplate> {
   const res = await axiosForBackend.patch<CheckTemplate>(
     `/api/templates/${id}`,

@@ -4,7 +4,7 @@ import { Modal } from '@client/src/components/Modal';
 import { errorMessage, localizedError } from '@client/src/api/http';
 import { useLocalizedField } from '@client/src/hooks/use-localized-field';
 import { bilingualPriorityClass, formatNumber } from '@client/src/utils/format-locale';
-import { buildTemplatePayload, type TemplateMaintenancePayload } from '../form-payloads';
+import { buildTemplateCreatePayload, buildTemplateUpdatePayload, type TemplateMaintenancePayload } from '../form-payloads';
 import type { CheckItemDef, CheckTemplate } from '@shared/api.interface';
 
 export default function TemplatesFormDialog({ open, initial, items, onOpenChange, onSubmit }: { open: boolean; initial: CheckTemplate | null; items: CheckItemDef[]; onOpenChange: (open: boolean) => void; onSubmit: (payload: TemplateMaintenancePayload) => Promise<void> }) {
@@ -32,9 +32,14 @@ export default function TemplatesFormDialog({ open, initial, items, onOpenChange
   async function save() {
     if (!form.name.trim() || (!initial && !form.nameTh.trim())) { setError(localizedError('templateNameRequired', 'validation')); return; }
     if (!ids.length) { setError(localizedError('templateItemRequired', 'validation')); return; }
-    setBusy(true);
-    setError(null);
-    try { await onSubmit(buildTemplatePayload({ ...form, itemIds: ids }, !initial)); onOpenChange(false); }
+    setBusy(true); setError(null);
+    try {
+      const value = { ...form, itemIds: ids };
+      await onSubmit(initial
+        ? { mode: 'update', payload: buildTemplateUpdatePayload(value) }
+        : { mode: 'create', payload: buildTemplateCreatePayload(value) });
+      onOpenChange(false);
+    }
     catch (saveError) { setError(saveError); }
     finally { setBusy(false); }
   }

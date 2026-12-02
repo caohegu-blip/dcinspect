@@ -12,7 +12,8 @@ import {
 import { checkItems } from '@server/database/schema';
 import type {
   CheckItemDef,
-  SaveCheckItemRequest,
+  CreateCheckItemRequest,
+  UpdateCheckItemRequest,
 } from '@shared/api.interface';
 
 type ItemRow = typeof checkItems.$inferSelect;
@@ -56,7 +57,7 @@ export class CheckItemsService {
     return rows.map((row: ItemRow) => this.toDef(row));
   }
 
-  async create(dto: SaveCheckItemRequest): Promise<CheckItemDef> {
+  async create(dto: CreateCheckItemRequest): Promise<CheckItemDef> {
     const values: typeof checkItems.$inferInsert = {
       code: dto.code,
       name: dto.name,
@@ -88,7 +89,7 @@ export class CheckItemsService {
   async update(
     id: string,
     userId: string,
-    dto: Partial<SaveCheckItemRequest>,
+    dto: UpdateCheckItemRequest,
   ): Promise<CheckItemDef> {
     const patch: Partial<typeof checkItems.$inferInsert> = {};
     if (dto.code !== undefined) patch.code = dto.code;

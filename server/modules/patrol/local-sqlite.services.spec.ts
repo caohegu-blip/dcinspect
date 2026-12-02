@@ -23,6 +23,15 @@ import { SaveCheckItemDto } from './dto/check-item.dto';
 import { SaveTemplateDto } from './dto/check-template.dto';
 import { SavePlanDto } from './dto/check-plan.dto';
 import { RoomsService } from './rooms.service';
+import { CheckItemsService } from './check-items.service';
+import { CheckTemplatesService } from './check-templates.service';
+import { CheckPlansService } from './check-plans.service';
+import {
+  buildCheckItemUpdatePayload,
+  buildPlanUpdatePayload,
+  buildRoomUpdatePayload,
+  buildTemplateUpdatePayload,
+} from '../../../client/src/pages/form-payloads';
 import { StatsService } from './stats.service';
 import { CheckTasksService } from './check-tasks.service';
 import { ExceptionOrdersService } from './exception-orders.service';
@@ -273,6 +282,92 @@ describe('local SQLite patrol services', () => {
     expect(plan).toMatchObject({ nameTh: 'แผนไทย', roomNames: ['中文二号机房', '中文一号机房'], roomNamesTh: ['ห้องไทยสอง', 'ห้องไทยหนึ่ง'], templateNameTh: 'เทมเพลตไทย', executorNameTh: 'ผู้ตรวจสอบไทย' });
     expect((await items.update(item.id, 'u1', { nameTh: '更新泰语' })).nameTh).toBe('更新泰语');
     expect((await roomsService.list()).map((room) => room.nameTh).sort()).toEqual(['ห้องไทยหนึ่ง', 'ห้องไทยสอง'].sort());
+    database.close();
+  });
+
+  it('clears an existing room Thai name, details, and owner through the update payload and service read', async () => {
+    const database = createLocalDatabase(':memory:');
+    const service = new RoomsService(database.db);
+    const room = await service.create({
+      code: 'R-CLEAR', name: '待清空机房', nameTh: 'ห้องเดิม', address: '旧地址', addressTh: 'ที่อยู่เดิม',
+      lat: '13.7563', lng: '100.5018', ownerId: 'owner-1', ownerName: '旧负责人', ownerNameTh: 'เจ้าของเดิม',
+    });
+
+    await service.update(room.id, 'admin', buildRoomUpdatePayload({
+      code: room.code, name: room.name, nameTh: '', address: '', addressTh: '', lat: '', lng: '',
+      ownerId: '', ownerName: '', ownerNameTh: '',
+    }));
+
+    expect((await service.list()).find(({ id }) => id === room.id)).toMatchObject({
+      nameTh: null, address: null, addressTh: null, lat: null, lng: null,
+      ownerId: null, ownerName: null, ownerNameTh: null,
+    });
+    database.close();
+  });
+
+  it('clears an existing check item Thai name and auxiliary fields through the update payload and service read', async () => {
+    const database = createLocalDatabase(':memory:');
+    const service = new CheckItemsService(database.db);
+    const item = await service.create({
+      code: 'I-CLEAR', name: '待清空项目', nameTh: 'รายการเดิม', category: '环境', categoryTh: 'หมวดเดิม',
+      standard: '旧标准', standardTh: 'มาตรฐานเดิม', method: '旧方法', methodTh: 'วิธีเดิม', resultType: 'value',
+      unit: '°C', minValue: '18', maxValue: '27', required: true, photoMode: 'none', photoCount: 1,
+      exceptionLevel: 'normal', sort: 1,
+    });
+
+    await service.update(item.id, 'admin', buildCheckItemUpdatePayload({
+      code: item.code, name: item.name, nameTh: '', category: item.category, categoryTh: '', standard: '',
+      standardTh: '', method: '', methodTh: '', resultType: 'normal_abnormal', unit: '', minValue: '', maxValue: '',
+      required: item.required, photoMode: item.photoMode, photoCount: item.photoCount,
+      exceptionLevel: item.exceptionLevel, sort: item.sort,
+    }));
+
+    expect((await service.list()).find(({ id }) => id === item.id)).toMatchObject({
+      nameTh: null, categoryTh: null, standard: null, standardTh: null, method: null, methodTh: null,
+      unit: null, minValue: null, maxValue: null,
+    });
+    database.close();
+  });
+
+  it('clears an existing template Thai name and descriptions through the update payload and service read', async () => {
+    const database = createLocalDatabase(':memory:');
+    const service = new CheckTemplatesService(database.db);
+    const template = await service.create({
+      name: '待清空模板', nameTh: 'แม่แบบเดิม', description: '旧说明', descriptionTh: 'คำอธิบายเดิม', itemIds: [],
+    });
+
+    await service.update(template.id, 'admin', buildTemplateUpdatePayload({
+      name: template.name, nameTh: '', description: '', descriptionTh: '', itemIds: template.itemIds,
+    }));
+
+    expect(await service.getById(template.id)).toMatchObject({
+      nameTh: null, description: null, descriptionTh: null,
+    });
+    database.close();
+  });
+
+  it('clears an existing plan Thai name and executor Thai snapshot through the update payload and service read', async () => {
+    const database = createLocalDatabase(':memory:');
+    const roomsService = new RoomsService(database.db);
+    const room = await roomsService.create({ code: 'R-PLAN-CLEAR', name: '计划机房', nameTh: 'ห้องแผน' });
+    const templatesService = new CheckTemplatesService(database.db);
+    const template = await templatesService.create({ name: '计划模板', nameTh: 'แม่แบบแผน', itemIds: [] });
+    const service = new CheckPlansService(database.db);
+    const plan = await service.create({
+      name: '待清空计划', nameTh: 'แผนเดิม', roomIds: [room.id], templateId: template.id,
+      cronExpression: '0 9 * * *', executorId: 'executor-1', executorName: '执行人',
+      executorNameTh: 'ผู้ตรวจเดิม', deadlineHours: 2,
+    });
+
+    await service.update(plan.id, 'admin', buildPlanUpdatePayload({
+      name: plan.name, nameTh: '', roomIds: plan.roomIds, templateId: plan.templateId,
+      cronExpression: plan.cronExpression, executorId: 'executor-2', executorName: '无泰语执行人',
+      executorNameTh: null, deadlineHours: plan.deadlineHours,
+    }));
+
+    expect((await service.list()).find(({ id }) => id === plan.id)).toMatchObject({
+      nameTh: null, executorId: 'executor-2', executorName: '无泰语执行人', executorNameTh: null,
+    });
     database.close();
   });
 

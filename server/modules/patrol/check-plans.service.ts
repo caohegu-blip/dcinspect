@@ -13,7 +13,8 @@ import { checkPlans, checkTemplates, rooms } from '@server/database/schema';
 import { isValidCronExpression } from '@shared/cron';
 import type {
   CheckPlan,
-  SavePlanRequest,
+  CreatePlanRequest,
+  UpdatePlanRequest,
 } from '@shared/api.interface';
 
 type PlanRow = typeof checkPlans.$inferSelect;
@@ -117,7 +118,7 @@ export class CheckPlansService {
     });
   }
 
-  async create(dto: SavePlanRequest): Promise<CheckPlan> {
+  async create(dto: CreatePlanRequest): Promise<CheckPlan> {
     this.validateCron(dto.cronExpression);
     const values: typeof checkPlans.$inferInsert = {
       name: dto.name,
@@ -141,7 +142,7 @@ export class CheckPlansService {
   async update(
     id: string,
     userId: string,
-    dto: Partial<SavePlanRequest>,
+    dto: UpdatePlanRequest,
   ): Promise<CheckPlan> {
     const patch: Partial<typeof checkPlans.$inferInsert> = {};
     if (dto.name !== undefined) patch.name = dto.name;

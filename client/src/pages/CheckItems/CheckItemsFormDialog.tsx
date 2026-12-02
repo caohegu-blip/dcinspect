@@ -4,7 +4,7 @@ import { Modal } from '@client/src/components/Modal';
 import { errorMessage, localizedError } from '@client/src/api/http';
 import { useLocalizedField } from '@client/src/hooks/use-localized-field';
 import { bilingualPriorityClass } from '@client/src/utils/format-locale';
-import { buildCheckItemPayload, type CheckItemMaintenancePayload } from '../form-payloads';
+import { buildCheckItemCreatePayload, buildCheckItemUpdatePayload, type CheckItemMaintenancePayload } from '../form-payloads';
 import type { CheckItemDef, ExceptionLevel, ItemResultType, PhotoMode } from '@shared/api.interface';
 
 const empty = { code: '', name: '', nameTh: '', category: '环境', categoryTh: '', standard: '', standardTh: '', method: '目视', methodTh: '', resultType: 'normal_abnormal' as ItemResultType, unit: '', minValue: '', maxValue: '', required: true, photoMode: 'none' as PhotoMode, photoCount: '1', exceptionLevel: 'normal' as ExceptionLevel, sort: '0' };
@@ -19,7 +19,13 @@ export default function CheckItemsFormDialog({ open, initial, onOpenChange, onSu
   async function save() {
     if (!form.code.trim() || !form.name.trim() || (!initial && !form.nameTh.trim()) || !form.category.trim()) { setError(localizedError('itemRequired', 'validation')); return; }
     setBusy(true); setError(null);
-    try { await onSubmit(buildCheckItemPayload({ ...form, photoCount: Number(form.photoCount) || 1, sort: Number(form.sort) || 0 }, !initial)); onOpenChange(false); }
+    try {
+      const value = { ...form, photoCount: Number(form.photoCount) || 1, sort: Number(form.sort) || 0 };
+      await onSubmit(initial
+        ? { mode: 'update', payload: buildCheckItemUpdatePayload(value) }
+        : { mode: 'create', payload: buildCheckItemCreatePayload(value) });
+      onOpenChange(false);
+    }
     catch (saveError) { setError(saveError); }
     finally { setBusy(false); }
   }

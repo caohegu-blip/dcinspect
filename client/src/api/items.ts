@@ -2,7 +2,8 @@ import { axiosForBackend } from './http';
 import type {
   CheckItemListResponse,
   CheckItemDef,
-  SaveCheckItemRequest,
+  CreateCheckItemRequest,
+  UpdateCheckItemRequest,
 } from '@shared/api.interface';
 
 export async function listCheckItems(): Promise<CheckItemDef[]> {
@@ -11,7 +12,7 @@ export async function listCheckItems(): Promise<CheckItemDef[]> {
 }
 
 export async function createCheckItem(
-  payload: SaveCheckItemRequest,
+  payload: CreateCheckItemRequest,
 ): Promise<CheckItemDef> {
   const res = await axiosForBackend.post<CheckItemDef>('/api/items', payload);
   return res.data;
@@ -19,7 +20,7 @@ export async function createCheckItem(
 
 export async function updateCheckItem(
   id: string,
-  payload: Partial<SaveCheckItemRequest>,
+  payload: UpdateCheckItemRequest,
 ): Promise<CheckItemDef> {
   const res = await axiosForBackend.patch<CheckItemDef>(`/api/items/${id}`, payload);
   return res.data;

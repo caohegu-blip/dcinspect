@@ -12,7 +12,8 @@ import {
 import { checkTemplates } from '@server/database/schema';
 import type {
   CheckTemplate,
-  SaveTemplateRequest,
+  CreateTemplateRequest,
+  UpdateTemplateRequest,
 } from '@shared/api.interface';
 
 type TemplateRow = typeof checkTemplates.$inferSelect;
@@ -53,7 +54,7 @@ export class CheckTemplatesService {
     return this.toTemplate(rows[0]);
   }
 
-  async create(dto: SaveTemplateRequest): Promise<CheckTemplate> {
+  async create(dto: CreateTemplateRequest): Promise<CheckTemplate> {
     const values: typeof checkTemplates.$inferInsert = {
       name: dto.name,
       nameTh: dto.nameTh,
@@ -72,7 +73,7 @@ export class CheckTemplatesService {
   async update(
     id: string,
     userId: string,
-    dto: Partial<SaveTemplateRequest>,
+    dto: UpdateTemplateRequest,
   ): Promise<CheckTemplate> {
     const patch: Partial<typeof checkTemplates.$inferInsert> = {};
     if (dto.name !== undefined) patch.name = dto.name;
