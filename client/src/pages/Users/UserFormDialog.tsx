@@ -7,6 +7,37 @@ import { bilingualPriorityClass } from '@client/src/utils/format-locale';
 import { useLocalizedField } from '@client/src/hooks/use-localized-field';
 import type { CreateUserRequest, ManagedUser, UpdateUserRequest } from '@shared/api.interface';
 
+type UserFormValidationKey = 'userFieldsRequired' | 'userIdentifierInvalid';
+
+export function userFormValidationKey(form: CreateUserRequest, initial: ManagedUser | null): UserFormValidationKey | null {
+  const requiresThaiName = !initial || Boolean(initial.nameTh?.trim());
+  if (!form.name.trim() || (requiresThaiName && !form.nameTh.trim()) || !form.employeeId.trim() || (!initial && !form.username.trim())) {
+    return 'userFieldsRequired';
+  }
+  if (!/^[A-Za-z0-9._-]+$/.test(form.username) || !/^[A-Za-z0-9._-]+$/.test(form.employeeId)) {
+    return 'userIdentifierInvalid';
+  }
+  return null;
+}
+
+export function buildUserSavePayload(form: CreateUserRequest, initial: ManagedUser | null): CreateUserRequest | UpdateUserRequest {
+  if (!initial) {
+    return {
+      username: form.username.trim(),
+      employeeId: form.employeeId.trim(),
+      name: form.name.trim(),
+      nameTh: form.nameTh.trim(),
+      role: form.role,
+    };
+  }
+  return {
+    employeeId: form.employeeId.trim(),
+    name: form.name.trim(),
+    ...(form.nameTh.trim() ? { nameTh: form.nameTh.trim() } : {}),
+    role: form.role,
+  };
+}
+
 export default function UserFormDialog({ open, initial, onClose, onSave }: {
   open: boolean; initial: ManagedUser | null; onClose: () => void;
   onSave: (payload: CreateUserRequest | UpdateUserRequest) => Promise<void>;
@@ -25,17 +56,13 @@ export default function UserFormDialog({ open, initial, onClose, onSave }: {
   const update = (key: keyof CreateUserRequest, value: string) => setForm((previous) => ({ ...previous, [key]: value }));
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!form.name.trim() || (!initial && !form.nameTh.trim()) || !form.employeeId.trim() || (!initial && !form.username.trim())) {
-      setError(localizedError('userFieldsRequired', 'validation')); return;
-    }
-    if (!/^[A-Za-z0-9._-]+$/.test(form.username) || !/^[A-Za-z0-9._-]+$/.test(form.employeeId)) {
-      setError(localizedError('userIdentifierInvalid', 'validation')); return;
+    const validationKey = userFormValidationKey(form, initial);
+    if (validationKey) {
+      setError(localizedError(validationKey, 'validation')); return;
     }
     setBusy(true); setError(null);
     try {
-      await onSave(initial ? { employeeId: form.employeeId.trim(), name: form.name.trim(), ...(form.nameTh.trim() ? { nameTh: form.nameTh.trim() } : {}), role: form.role } : {
-        username: form.username.trim(), employeeId: form.employeeId.trim(), name: form.name.trim(), nameTh: form.nameTh.trim(), role: form.role,
-      });
+      await onSave(buildUserSavePayload(form, initial));
     } catch (saveError) { setError(saveError); }
     finally { setBusy(false); }
   }

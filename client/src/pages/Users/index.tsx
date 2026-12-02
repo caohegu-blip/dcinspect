@@ -12,6 +12,22 @@ import { formatNumber } from '@client/src/utils/format-locale';
 import type { CreateUserRequest, ManagedUser, UpdateUserRequest } from '@shared/api.interface';
 import UserFormDialog from './UserFormDialog';
 
+export interface PendingEdit {
+  account: ManagedUser;
+  payload: UpdateUserRequest;
+}
+
+export function createPendingEdit(account: ManagedUser, payload: UpdateUserRequest): PendingEdit {
+  return { account, payload };
+}
+
+export function editConfirmationNames(pending: PendingEdit): Pick<ManagedUser, 'name' | 'nameTh'> {
+  return {
+    name: pending.payload.name ?? pending.account.name,
+    nameTh: pending.payload.nameTh ?? pending.account.nameTh,
+  };
+}
+
 export default function UsersPage() {
   const { user } = useAuth();
   const { t } = useTranslation(['ui', 'common']);
@@ -26,6 +42,7 @@ export default function UsersPage() {
   const [initialPassword, setInitialPassword] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [confirmAction, setConfirmAction] = useState<{ kind: 'toggle' | 'reset'; account: ManagedUser } | null>(null);
+  const [pendingEdit, setPendingEdit] = useState<PendingEdit | null>(null);
   // The route is protected as well; this guard prevents any fetch if mounted independently.
   const isAdmin = user?.role === 'admin';
   const load = () => { setLoading(true); setLoadError(null); return listManagedUsers().then(setUsers).catch(setLoadError).finally(() => setLoading(false)); };
@@ -39,16 +56,27 @@ export default function UsersPage() {
 
   async function save(payload: CreateUserRequest | UpdateUserRequest) {
     if (editing) {
-      if (!window.confirm(t('userEditConfirm', { name: field(editing.name, editing.nameTh) }))) return;
-      await updateManagedUser(editing.id, payload as UpdateUserRequest);
-      toast.success(t('userSaved'));
-    } else {
-      const result = await createManagedUser(payload as CreateUserRequest);
-      setInitialPassword(result.initialPassword);
-      toast.success(t('userCreated'));
+      setPendingEdit(createPendingEdit(editing, payload as UpdateUserRequest));
+      return;
     }
+    const result = await createManagedUser(payload as CreateUserRequest);
+    setInitialPassword(result.initialPassword);
+    toast.success(t('userCreated'));
     setOpen(false); setEditing(null);
     void load();
+  }
+  async function confirmEdit() {
+    if (!pendingEdit) return;
+    setBusyId(pendingEdit.account.id);
+    try {
+      await updateManagedUser(pendingEdit.account.id, pendingEdit.payload);
+      toast.success(t('userSaved'));
+      setPendingEdit(null);
+      setOpen(false);
+      setEditing(null);
+      await load();
+    } catch (failure) { toast.error(errorMessage(failure)); }
+    finally { setBusyId(null); }
   }
   async function toggle(account: ManagedUser) {
     setBusyId(account.id);
@@ -73,5 +101,6 @@ export default function UsersPage() {
     try { await navigator.clipboard.writeText(initialPassword); toast.success(t('userPasswordCopied')); }
     catch { toast.error(t('userCopyFailed')); }
   }
-  return <div><header className="page-head"><div><div className="eyebrow">{t('userEyebrow')}</div><h1 className="page-title">{t('userTitle')}</h1><p className="page-desc">{t('userDescription')}</p></div><button className="btn btn-primary" onClick={() => { setEditing(null); setOpen(true); }}><Plus size={16} />{t('userCreate')}</button></header><div className="panel toolbar account-toolbar"><input className="input" type="search" aria-label={t('userSearch')} placeholder={t('userSearch')} value={search} onChange={(event) => setSearch(event.target.value)} /><select className="select" aria-label={t('userFilter')} value={filter} onChange={(event) => setFilter(event.target.value)}><option value="all">{t('all', { ns: 'common' })}</option><option value="enabled">{t('enabled', { ns: 'common' })}</option><option value="disabled">{t('disabled', { ns: 'common' })}</option></select><span className="toolbar-count">{t('totalCount', { ns: 'common', count: formatNumber(visible.length, language) })}</span></div>{loading ? <div className="panel empty"><span className="spinner" />{t('loading', { ns: 'common' })}</div> : loadError ? <div className="panel empty"><div className="empty-title">{errorMessage(loadError)}</div><button className="btn btn-primary empty-action" onClick={() => void load()}>{t('retry', { ns: 'common' })}</button></div> : visible.length ? <div className="data-list">{visible.map((account) => <article className="panel data-card" key={account.id}><div className={`status-line ${account.enabled ? 'green' : 'amber'}`} /><div className="card-main"><div className="card-tags"><span className={`badge ${account.enabled ? 'badge-green' : 'badge-gray'}`}>{t(account.enabled ? 'enabled' : 'disabled', { ns: 'common' })}</span><span className="badge badge-blue">{t(account.role === 'admin' ? 'roleAdmin' : 'roleInspector', { ns: 'common' })}</span>{account.mustChangePassword ? <span className="badge badge-amber">{t('userMustChange')}</span> : null}</div><div className="card-title card-title-spaced break-words">{field(account.name, account.nameTh)}</div><div className="card-meta break-words"><span>{t('username')}: {account.username}</span><span>{t('userEmployeeId')}: {account.employeeId}</span></div></div><div className="account-actions"><button className="btn btn-ghost btn-sm" disabled={busyId !== null} onClick={() => { setEditing(account); setOpen(true); }}><Pencil size={14} />{t('edit', { ns: 'common' })}</button><button className="btn btn-ghost btn-sm" disabled={busyId !== null} onClick={() => setConfirmAction({ kind: 'toggle', account })}><Power size={14} />{t(account.enabled ? 'disable' : 'enable', { ns: 'common' })}</button><button className="btn btn-soft btn-sm" disabled={busyId !== null} onClick={() => setConfirmAction({ kind: 'reset', account })}><RotateCcw size={14} />{t('userResetPassword')}</button></div></article>)}</div> : <div className="panel empty"><div className="empty-icon"><Users size={23} /></div><div className="empty-title">{t('userEmptyTitle')}</div><p>{t('userEmptyDescription')}</p></div>}<Modal open={confirmAction !== null} title={confirmAction?.kind === 'reset' ? t('userResetPassword') : t(confirmAction?.account.enabled ? 'disable' : 'enable', { ns: 'common' })} busy={busyId !== null} onClose={() => setConfirmAction(null)}><p className="modal-desc">{t(confirmAction?.kind === 'reset' ? 'userResetConfirm' : confirmAction?.account.enabled ? 'userDisableConfirm' : 'userEnableConfirm', { name: field(confirmAction?.account.name, confirmAction?.account.nameTh) })}</p><LanguageSwitcher /><div className="modal-actions account-actions"><button className="btn btn-ghost" disabled={busyId !== null} onClick={() => setConfirmAction(null)}>{t('cancel', { ns: 'common' })}</button><button className="btn btn-primary" disabled={busyId !== null} onClick={() => { if (confirmAction) void (confirmAction.kind === 'reset' ? reset(confirmAction.account) : toggle(confirmAction.account)); }}>{t('confirmSubmit', { ns: 'common' })}</button></div></Modal><UserFormDialog open={open} initial={editing} onClose={() => setOpen(false)} onSave={save} /><Modal open={initialPassword !== null} title={t('userTemporaryPassword')} onClose={() => setInitialPassword(null)}><p className="modal-desc">{t('userTemporaryHelp')}</p><output className="account-secret" aria-label={t('userTemporaryPassword')}>{initialPassword}</output><LanguageSwitcher /><div className="modal-actions account-actions"><button className="btn btn-ghost" onClick={() => setInitialPassword(null)}>{t('close', { ns: 'common' })}</button><button className="btn btn-primary" onClick={() => void copyPassword()}><Copy size={16} />{t('userCopyPassword')}</button></div></Modal></div>;
+  const pendingEditNames = pendingEdit ? editConfirmationNames(pendingEdit) : null;
+  return <div><header className="page-head"><div><div className="eyebrow">{t('userEyebrow')}</div><h1 className="page-title">{t('userTitle')}</h1><p className="page-desc">{t('userDescription')}</p></div><button className="btn btn-primary" onClick={() => { setEditing(null); setOpen(true); }}><Plus size={16} />{t('userCreate')}</button></header><div className="panel toolbar account-toolbar"><input className="input" type="search" aria-label={t('userSearch')} placeholder={t('userSearch')} value={search} onChange={(event) => setSearch(event.target.value)} /><select className="select" aria-label={t('userFilter')} value={filter} onChange={(event) => setFilter(event.target.value)}><option value="all">{t('all', { ns: 'common' })}</option><option value="enabled">{t('enabled', { ns: 'common' })}</option><option value="disabled">{t('disabled', { ns: 'common' })}</option></select><span className="toolbar-count">{t('totalCount', { ns: 'common', count: formatNumber(visible.length, language) })}</span></div>{loading ? <div className="panel empty"><span className="spinner" />{t('loading', { ns: 'common' })}</div> : loadError ? <div className="panel empty"><div className="empty-title">{errorMessage(loadError)}</div><button className="btn btn-primary empty-action" onClick={() => void load()}>{t('retry', { ns: 'common' })}</button></div> : visible.length ? <div className="data-list">{visible.map((account) => <article className="panel data-card" key={account.id}><div className={`status-line ${account.enabled ? 'green' : 'amber'}`} /><div className="card-main"><div className="card-tags"><span className={`badge ${account.enabled ? 'badge-green' : 'badge-gray'}`}>{t(account.enabled ? 'enabled' : 'disabled', { ns: 'common' })}</span><span className="badge badge-blue">{t(account.role === 'admin' ? 'roleAdmin' : 'roleInspector', { ns: 'common' })}</span>{account.mustChangePassword ? <span className="badge badge-amber">{t('userMustChange')}</span> : null}</div><div className="card-title card-title-spaced break-words">{field(account.name, account.nameTh)}</div><div className="card-meta break-words"><span>{t('username')}: {account.username}</span><span>{t('userEmployeeId')}: {account.employeeId}</span></div></div><div className="account-actions"><button className="btn btn-ghost btn-sm" disabled={busyId !== null} onClick={() => { setEditing(account); setOpen(true); }}><Pencil size={14} />{t('edit', { ns: 'common' })}</button><button className="btn btn-ghost btn-sm" disabled={busyId !== null} onClick={() => setConfirmAction({ kind: 'toggle', account })}><Power size={14} />{t(account.enabled ? 'disable' : 'enable', { ns: 'common' })}</button><button className="btn btn-soft btn-sm" disabled={busyId !== null} onClick={() => setConfirmAction({ kind: 'reset', account })}><RotateCcw size={14} />{t('userResetPassword')}</button></div></article>)}</div> : <div className="panel empty"><div className="empty-icon"><Users size={23} /></div><div className="empty-title">{t('userEmptyTitle')}</div><p>{t('userEmptyDescription')}</p></div>}<Modal open={confirmAction !== null} title={confirmAction?.kind === 'reset' ? t('userResetPassword') : t(confirmAction?.account.enabled ? 'disable' : 'enable', { ns: 'common' })} busy={busyId !== null} onClose={() => setConfirmAction(null)}><p className="modal-desc">{t(confirmAction?.kind === 'reset' ? 'userResetConfirm' : confirmAction?.account.enabled ? 'userDisableConfirm' : 'userEnableConfirm', { name: field(confirmAction?.account.name, confirmAction?.account.nameTh) })}</p><LanguageSwitcher /><div className="modal-actions account-actions"><button className="btn btn-ghost" disabled={busyId !== null} onClick={() => setConfirmAction(null)}>{t('cancel', { ns: 'common' })}</button><button className="btn btn-primary" disabled={busyId !== null} onClick={() => { if (confirmAction) void (confirmAction.kind === 'reset' ? reset(confirmAction.account) : toggle(confirmAction.account)); }}>{t('confirmSubmit', { ns: 'common' })}</button></div></Modal><UserFormDialog open={open} initial={editing} onClose={() => setOpen(false)} onSave={save} /><Modal open={pendingEdit !== null} title={t('userEdit')} busy={busyId !== null} onClose={() => setPendingEdit(null)}><p className="modal-desc">{t('userEditConfirm', { name: field(pendingEditNames?.name, pendingEditNames?.nameTh) })}</p><LanguageSwitcher /><div className="modal-actions account-actions"><button className="btn btn-ghost" disabled={busyId !== null} onClick={() => setPendingEdit(null)}>{t('cancel', { ns: 'common' })}</button><button className="btn btn-primary" disabled={busyId !== null} onClick={() => void confirmEdit()}>{t('confirmSubmit', { ns: 'common' })}</button></div></Modal><Modal open={initialPassword !== null} title={t('userTemporaryPassword')} onClose={() => setInitialPassword(null)}><p className="modal-desc">{t('userTemporaryHelp')}</p><output className="account-secret" aria-label={t('userTemporaryPassword')}>{initialPassword}</output><LanguageSwitcher /><div className="modal-actions account-actions"><button className="btn btn-ghost" onClick={() => setInitialPassword(null)}>{t('close', { ns: 'common' })}</button><button className="btn btn-primary" onClick={() => void copyPassword()}><Copy size={16} />{t('userCopyPassword')}</button></div></Modal></div>;
 }
