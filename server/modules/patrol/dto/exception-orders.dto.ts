@@ -3,6 +3,7 @@ import {
   IsBoolean,
   IsOptional,
   IsString,
+  IsUUID,
   MaxLength,
 } from 'class-validator';
 import type {
@@ -12,18 +13,8 @@ import type {
 } from '@shared/api.interface';
 
 export class DispatchExceptionDto implements DispatchExceptionRequest {
-  @IsString()
-  @MaxLength(64)
+  @IsUUID()
   handlerId!: string;
-
-  @IsString()
-  @MaxLength(100)
-  handlerName!: string;
-
-  @IsOptional()
-  @IsString()
-  @MaxLength(100)
-  handlerNameTh?: string;
 }
 
 export class HandleExceptionDto implements HandleExceptionRequest {

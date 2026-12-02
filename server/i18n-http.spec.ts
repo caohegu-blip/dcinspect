@@ -118,6 +118,8 @@ describe('bilingual HTTP errors', () => {
       photos: [],
       reporterId: 'reporter',
       reporterName: '报告人',
+      handlerId: TEST_ADMIN_ID,
+      handlerName: '测试管理员',
       handlePhotos: [],
       status,
       createdAt: now,
@@ -274,7 +276,7 @@ describe('bilingual HTTP errors', () => {
       action: 'dispatch',
       status: 'processing' as const,
       expected: 'สถานะใบแจ้งเหตุผิดปกติไม่ใช่รอดำเนินการ ไม่สามารถมอบหมายงานได้',
-      body: { handlerId: 'handler', handlerName: '处理人' },
+      body: { handlerId: TEST_INSPECTOR_ID },
     },
     {
       action: 'handle',

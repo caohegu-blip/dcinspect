@@ -265,8 +265,12 @@ export interface ExceptionListResponse {
 }
 export interface DispatchExceptionRequest {
   handlerId: string;
-  handlerName: string;
+  /** Legacy client fields are ignored; the server snapshots active user names from SQLite. */
+  handlerName?: string;
   handlerNameTh?: string;
+}
+export interface ReassignExceptionRequest {
+  handlerId: string;
 }
 export interface HandleExceptionRequest {
   handleNote: string;

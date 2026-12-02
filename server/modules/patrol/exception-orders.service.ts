@@ -3,21 +3,23 @@ import {
   Inject,
   Injectable,
 } from '@nestjs/common';
-import { and, desc, eq } from 'drizzle-orm';
+import { and, desc, eq, isNull, notInArray, or } from 'drizzle-orm';
 import { LocalizedHttpException } from '@server/common/interfaces/localized-exception';
 import {
   LOCAL_DATABASE,
   type LocalDatabase,
 } from '@server/database/database';
-import { exceptionOrders } from '@server/database/schema';
+import { assignmentEvents, exceptionOrders, users } from '@server/database/schema';
+import { LEGACY_SHARED_ACCOUNT_IDS } from '../auth/bootstrap-admin';
+import type { LocalUser } from '../auth/auth.service';
 import type {
-  DispatchExceptionRequest,
   ExceptionListResponse,
   ExceptionOrder,
   HandleExceptionRequest,
 } from '@shared/api.interface';
 
 type ExceptionRow = typeof exceptionOrders.$inferSelect;
+type ExceptionActor = Pick<LocalUser, 'id' | 'role'>;
 
 @Injectable()
 export class ExceptionOrdersService {
@@ -64,7 +66,7 @@ export class ExceptionOrdersService {
     };
   }
 
-  async list(status?: string): Promise<ExceptionListResponse> {
+  async list(status: string | undefined, actor: ExceptionActor): Promise<ExceptionListResponse> {
     if (
       status !== undefined &&
       status !== 'open' &&
@@ -74,25 +76,27 @@ export class ExceptionOrdersService {
     ) {
       throw new LocalizedHttpException('errors.invalidExceptionStatus', {}, HttpStatus.BAD_REQUEST);
     }
-    const rows: ExceptionRow[] = status
-      ? await this.db
-          .select()
-          .from(exceptionOrders)
-          .where(eq(exceptionOrders.status, status))
-          .orderBy(desc(exceptionOrders.createdAt))
-      : await this.db
-          .select()
-          .from(exceptionOrders)
-          .orderBy(desc(exceptionOrders.createdAt));
+    const visibility = actor.role === 'admin' ? undefined : or(
+      eq(exceptionOrders.reporterId, actor.id),
+      eq(exceptionOrders.handlerId, actor.id),
+    );
+    const rows: ExceptionRow[] = await this.db
+      .select()
+      .from(exceptionOrders)
+      .where(status ? and(visibility, eq(exceptionOrders.status, status)) : visibility)
+      .orderBy(desc(exceptionOrders.createdAt));
     return { items: rows.map((row: ExceptionRow) => this.toOrder(row)) };
   }
 
-  async getById(id: string): Promise<ExceptionOrder> {
+  async getById(id: string, actor: ExceptionActor): Promise<ExceptionOrder> {
     const rows: ExceptionRow[] = await this.db
       .select()
       .from(exceptionOrders)
       .where(eq(exceptionOrders.id, id));
     if (rows.length === 0) throw new LocalizedHttpException('errors.exceptionNotFound', {}, HttpStatus.NOT_FOUND);
+    if (actor.role !== 'admin' && rows[0].reporterId !== actor.id && rows[0].handlerId !== actor.id) {
+      throw new LocalizedHttpException('errors.forbidden', {}, HttpStatus.FORBIDDEN);
+    }
     return this.toOrder(rows[0]);
   }
 
@@ -109,67 +113,92 @@ export class ExceptionOrdersService {
     if (rows[0].status !== expected) throw error;
   }
 
-  async dispatch(
-    id: string,
-    userId: string,
-    userName: string,
-    dto: DispatchExceptionRequest,
-  ): Promise<ExceptionOrder> {
-    await this.requireStatus(
-      id,
-      'open',
-      new LocalizedHttpException('errors.exceptionNotOpen', {}, HttpStatus.CONFLICT),
-    );
-    const updated = await this.db
-      .update(exceptionOrders)
-      .set({
-        status: 'processing',
-        handlerId: dto.handlerId,
-        handlerName: dto.handlerName,
-        handlerNameTh: dto.handlerNameTh ?? null,
-        updatedAt: new Date().toISOString(),
-        updatedBy: userId,
-      })
-      .where(
-        and(eq(exceptionOrders.id, id), eq(exceptionOrders.status, 'open')),
-      )
-      .returning({ id: exceptionOrders.id });
-    if (updated.length === 0) {
-      throw new LocalizedHttpException('errors.exceptionStateChanged', {}, HttpStatus.CONFLICT);
-    }
-    return this.getById(id);
+  private activeHandler(handlerId: string) {
+    const handler = this.db.select({ id: users.id, name: users.name, nameTh: users.nameTh })
+      .from(users)
+      .where(and(
+        eq(users.id, handlerId),
+        eq(users.enabled, true),
+        notInArray(users.id, LEGACY_SHARED_ACCOUNT_IDS),
+      ))
+      .get();
+    if (!handler) throw new LocalizedHttpException('errors.exceptionHandlerUnavailable', {}, HttpStatus.BAD_REQUEST);
+    return handler;
   }
 
-  async handle(
-    id: string,
-    userId: string,
-    dto: HandleExceptionRequest,
-  ): Promise<ExceptionOrder> {
-    await this.requireStatus(
-      id,
-      'processing',
-      new LocalizedHttpException('errors.exceptionNotProcessing', {}, HttpStatus.CONFLICT),
-    );
-    const updated = await this.db
-      .update(exceptionOrders)
-      .set({
-        status: 'checking',
-        handleNote: dto.handleNote,
-        handlePhotos: dto.handlePhotos,
+  dispatch(id: string, actorUserId: string, handlerId: string): ExceptionOrder {
+    const updated = this.db.transaction((tx) => {
+      const current = tx.select().from(exceptionOrders).where(eq(exceptionOrders.id, id)).get();
+      if (!current) throw new LocalizedHttpException('errors.exceptionNotFound', {}, HttpStatus.NOT_FOUND);
+      if (current.status !== 'open') throw new LocalizedHttpException('errors.exceptionNotOpen', {}, HttpStatus.CONFLICT);
+      const handler = this.activeHandler(handlerId);
+      const row = tx.update(exceptionOrders).set({
+        status: 'processing',
+        handlerId: handler.id,
+        handlerName: handler.name,
+        handlerNameTh: handler.nameTh,
         updatedAt: new Date().toISOString(),
-        updatedBy: userId,
-      })
-      .where(
-        and(
-          eq(exceptionOrders.id, id),
-          eq(exceptionOrders.status, 'processing'),
-        ),
-      )
-      .returning({ id: exceptionOrders.id });
-    if (updated.length === 0) {
+        updatedBy: actorUserId,
+      }).where(and(eq(exceptionOrders.id, id), eq(exceptionOrders.status, 'open'))).returning().get();
+      if (!row) throw new LocalizedHttpException('errors.exceptionStateChanged', {}, HttpStatus.CONFLICT);
+      tx.insert(assignmentEvents).values({
+        entityType: 'exception', entityId: id, fromUserId: current.handlerId,
+        toUserId: handler.id, actorUserId,
+      }).run();
+      return row;
+    });
+    return this.toOrder(updated);
+  }
+
+  reassign(id: string, actorUserId: string, handlerId: string): ExceptionOrder {
+    const updated = this.db.transaction((tx) => {
+      const current = tx.select().from(exceptionOrders).where(eq(exceptionOrders.id, id)).get();
+      if (!current) throw new LocalizedHttpException('errors.exceptionNotFound', {}, HttpStatus.NOT_FOUND);
+      if (current.status !== 'processing') throw new LocalizedHttpException('errors.exceptionNotReassignable', {}, HttpStatus.CONFLICT);
+      const handler = this.activeHandler(handlerId);
+      if (current.handlerId === handler.id) return current;
+      const row = tx.update(exceptionOrders).set({
+        handlerId: handler.id,
+        handlerName: handler.name,
+        handlerNameTh: handler.nameTh,
+        updatedAt: new Date().toISOString(),
+        updatedBy: actorUserId,
+      }).where(and(
+        eq(exceptionOrders.id, id),
+        eq(exceptionOrders.status, 'processing'),
+        current.handlerId === null ? isNull(exceptionOrders.handlerId) : eq(exceptionOrders.handlerId, current.handlerId),
+      )).returning().get();
+      if (!row) throw new LocalizedHttpException('errors.exceptionStateChanged', {}, HttpStatus.CONFLICT);
+      tx.insert(assignmentEvents).values({
+        entityType: 'exception', entityId: id, fromUserId: current.handlerId,
+        toUserId: handler.id, actorUserId,
+      }).run();
+      return row;
+    });
+    return this.toOrder(updated);
+  }
+
+  handle(id: string, userId: string, dto: HandleExceptionRequest): ExceptionOrder {
+    const current = this.db.select({ handlerId: exceptionOrders.handlerId, status: exceptionOrders.status })
+      .from(exceptionOrders).where(eq(exceptionOrders.id, id)).get();
+    if (!current) throw new LocalizedHttpException('errors.exceptionNotFound', {}, HttpStatus.NOT_FOUND);
+    if (current.handlerId !== userId) throw new LocalizedHttpException('errors.forbidden', {}, HttpStatus.FORBIDDEN);
+    if (current.status !== 'processing') throw new LocalizedHttpException('errors.exceptionNotProcessing', {}, HttpStatus.CONFLICT);
+    const updated = this.db.update(exceptionOrders).set({
+      status: 'checking',
+      handleNote: dto.handleNote,
+      handlePhotos: dto.handlePhotos,
+      updatedAt: new Date().toISOString(),
+      updatedBy: userId,
+    }).where(and(
+      eq(exceptionOrders.id, id), eq(exceptionOrders.status, 'processing'), eq(exceptionOrders.handlerId, userId),
+    )).returning().get();
+    if (!updated) {
+      const latest = this.db.select({ handlerId: exceptionOrders.handlerId }).from(exceptionOrders).where(eq(exceptionOrders.id, id)).get();
+      if (latest?.handlerId !== userId) throw new LocalizedHttpException('errors.forbidden', {}, HttpStatus.FORBIDDEN);
       throw new LocalizedHttpException('errors.exceptionStateChanged', {}, HttpStatus.CONFLICT);
     }
-    return this.getById(id);
+    return this.toOrder(updated);
   }
 
   async accept(
@@ -209,6 +238,6 @@ export class ExceptionOrdersService {
     if (updated.length === 0) {
       throw new LocalizedHttpException('errors.exceptionStateChanged', {}, HttpStatus.CONFLICT);
     }
-    return this.getById(id);
+    return this.getById(id, { id: userId, role: 'admin' });
   }
 }

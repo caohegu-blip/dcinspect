@@ -25,13 +25,13 @@ export class ExceptionsController {
   constructor(private readonly exceptionOrdersService: ExceptionOrdersService) {}
 
   @Get()
-  async list(@Query('status') status?: string): Promise<ExceptionListResponse> {
-    return this.exceptionOrdersService.list(status);
+  async list(@Req() req: Request, @Query('status') status?: string): Promise<ExceptionListResponse> {
+    return this.exceptionOrdersService.list(status, req.userContext);
   }
 
   @Get(':id')
-  async getById(@Param('id') id: string): Promise<ExceptionOrder> {
-    return this.exceptionOrdersService.getById(id);
+  async getById(@Req() req: Request, @Param('id') id: string): Promise<ExceptionOrder> {
+    return this.exceptionOrdersService.getById(id, req.userContext);
   }
 
   @NeedLogin()
@@ -42,13 +42,18 @@ export class ExceptionsController {
     @Param('id') id: string,
     @Body() dto: DispatchExceptionDto,
   ): Promise<ExceptionOrder> {
-    const { id: userId, name: userName } = req.userContext;
-    return this.exceptionOrdersService.dispatch(
-      id,
-      userId,
-      userName || userId,
-      dto,
-    );
+    return this.exceptionOrdersService.dispatch(id, req.userContext.id, dto.handlerId);
+  }
+
+  @NeedLogin()
+  @CanRole(['admin'])
+  @Post(':id/reassign')
+  async reassign(
+    @Req() req: Request,
+    @Param('id') id: string,
+    @Body() dto: DispatchExceptionDto,
+  ): Promise<ExceptionOrder> {
+    return this.exceptionOrdersService.reassign(id, req.userContext.id, dto.handlerId);
   }
 
   @NeedLogin()

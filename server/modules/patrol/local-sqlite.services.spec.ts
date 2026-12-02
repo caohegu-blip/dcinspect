@@ -439,7 +439,7 @@ describe('local SQLite patrol services', () => {
     database.db.update(checkPlans).set({ nameTh: '计划最终泰语' }).where(eq(checkPlans.id, planId)).run();
     database.db.update(rooms).set({ nameTh: '机房最终泰语' }).where(eq(rooms.id, roomId)).run();
     database.db.update(checkItems).set({ nameTh: '项目最终泰语' }).where(eq(checkItems.id, itemId)).run();
-    const exception = (await new ExceptionOrdersService(database.db).list()).items[0];
+    const exception = (await new ExceptionOrdersService(database.db).list(undefined, taskActor('admin', '管理员', null, 'admin'))).items[0];
     expect(exception).toMatchObject({ roomName: '中文机房', roomNameTh: 'ห้องไทย', itemName: '中文项目', itemNameTh: 'รายการไทย', reporterName: '报告人', reporterNameTh: 'ผู้รายงาน' });
     database.close();
   });
@@ -459,10 +459,11 @@ describe('local SQLite patrol services', () => {
     expect(task.items[0].nameTh).toBeUndefined();
     await service.submit(taskId, reporter, { items: task.items });
     const exceptionService = new ExceptionOrdersService(database.db);
-    const exception = (await exceptionService.list()).items[0];
+    const exception = (await exceptionService.list(undefined, taskActor('admin', '管理员', null, 'admin'))).items[0];
     expect(exception).toMatchObject({ roomName: '旧机房', roomNameTh: null, itemName: '旧项目', itemNameTh: null, reporterName: '报告人', reporterNameTh: 'ผู้รายงาน', description: '原始异常说明' });
 
-    await exceptionService.dispatch(exception.id, 'admin', '管理员', { handlerId: 'handler', handlerName: '处理人', handlerNameTh: 'ผู้รับผิดชอบ' });
+    insertActiveUser(database.db, 'handler', '处理人', 'ผู้รับผิดชอบ');
+    await exceptionService.dispatch(exception.id, 'admin', 'handler');
     await exceptionService.handle(exception.id, 'handler', { handleNote: '整改原文', handlePhotos: [] });
     const accepted = await exceptionService.accept(exception.id, 'admin', '验收人', 'ผู้ตรวจรับ', { accepted: true, acceptNote: '验收原文' });
     expect(accepted).toMatchObject({ handlerNameTh: 'ผู้รับผิดชอบ', acceptorNameTh: 'ผู้ตรวจรับ', handleNote: '整改原文', acceptNote: '验收原文' });
