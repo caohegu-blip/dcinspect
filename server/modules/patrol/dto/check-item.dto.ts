@@ -12,9 +12,9 @@ export class SaveCheckItemDto implements CreateCheckItemRequest {
   @IsOptional() @IsString() @MaxLength(64) method?: string;
   @IsOptional() @IsString() @MaxLength(64) methodTh?: string;
   @IsString() @IsIn(['normal_abnormal', 'value']) resultType!: 'normal_abnormal' | 'value';
-  @IsOptional() @IsString() unit?: string;
-  @IsOptional() @IsString() minValue?: string;
-  @IsOptional() @IsString() maxValue?: string;
+  @IsOptional() @IsString() @MaxLength(64) unit?: string;
+  @IsOptional() @IsString() @MaxLength(32) minValue?: string;
+  @IsOptional() @IsString() @MaxLength(32) maxValue?: string;
   @IsBoolean() required!: boolean;
   @IsString() @IsIn(['none', 'optional', 'required']) photoMode!: 'none' | 'optional' | 'required';
   @IsInt() photoCount!: number;
@@ -34,9 +34,9 @@ export class UpdateCheckItemDto implements UpdateCheckItemRequest {
   @IsOptional() @IsString() @MaxLength(64) method?: string | null;
   @IsOptional() @IsString() @MaxLength(64) methodTh?: string | null;
   @IsOptional() @IsString() @IsIn(['normal_abnormal', 'value']) resultType?: 'normal_abnormal' | 'value';
-  @IsOptional() @IsString() unit?: string | null;
-  @IsOptional() @IsString() minValue?: string | null;
-  @IsOptional() @IsString() maxValue?: string | null;
+  @IsOptional() @IsString() @MaxLength(64) unit?: string | null;
+  @IsOptional() @IsString() @MaxLength(32) minValue?: string | null;
+  @IsOptional() @IsString() @MaxLength(32) maxValue?: string | null;
   @IsOptional() @IsBoolean() required?: boolean;
   @IsOptional() @IsString() @IsIn(['none', 'optional', 'required']) photoMode?: 'none' | 'optional' | 'required';
   @IsOptional() @IsInt() photoCount?: number;

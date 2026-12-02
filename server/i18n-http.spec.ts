@@ -190,6 +190,21 @@ describe('bilingual HTTP errors', () => {
     expect(response.body.items[0].categoryTh).toBe(categoryTh);
   });
 
+  it('submits a task containing a valid 21-character item unit snapshot', async () => {
+    const unit = 'kilowatt-hours-energy';
+    const created = await withAuth(request(app.getHttpServer()).post('/api/items'))
+      .set('Accept-Language', 'th')
+      .send({ code: `UNIT-${randomUUID()}`, name: '单位项目', nameTh: 'หน่วยพลังงาน', category: '环境', resultType: 'normal_abnormal', unit, required: true, photoMode: 'none', photoCount: 1, exceptionLevel: 'normal', sort: 1 });
+    expect(created.status).toBe(201);
+    const snapshot = taskItem({ itemId: created.body.id, unit, result: 'normal' });
+    const taskId = insertTask(snapshot);
+    const response = await withAuth(request(app.getHttpServer()).post(`/api/tasks/${taskId}/submit`), inspectorToken)
+      .set('Accept-Language', 'th')
+      .send({ items: [snapshot] });
+    expect(response.status).toBe(201);
+    expect(response.body.items[0].unit).toBe(unit);
+  });
+
   it.each([
     { entity: 'templates', id: SEED_TEMPLATE_ID, field: 'itemIds' },
     { entity: 'plans', id: SEED_PLAN_ID, field: 'roomIds' },
@@ -209,12 +224,21 @@ describe('bilingual HTTP errors', () => {
     { field: 'categoryTh', value: 'ก'.repeat(101) },
     { field: 'standardTh', value: 'ก'.repeat(256) },
     { field: 'methodTh', value: 'ก'.repeat(65) },
+    { field: 'minValue', value: '1'.repeat(33) },
+    { field: 'maxValue', value: '9'.repeat(33) },
   ])('enforces create-equivalent item field length on PATCH $field', async ({ field, value }) => {
     const response = await withAuth(request(app.getHttpServer()).patch('/api/items/10000000-0000-4000-8000-000000000001'))
       .set('Accept-Language', 'th')
       .send({ [field]: value });
     expect(response.status).toBe(400);
     expect(response.body.error.message).toMatch(/[ก-๙]/u);
+  });
+
+  it.each(['minValue', 'maxValue'])('rejects overlong item %s on creation', async (field) => {
+    const response = await withAuth(request(app.getHttpServer()).post('/api/items'))
+      .set('Accept-Language', 'th')
+      .send({ code: `RANGE-${randomUUID()}`, name: '范围项目', nameTh: 'ช่วงค่า', category: '环境', resultType: 'value', required: true, photoMode: 'none', photoCount: 1, exceptionLevel: 'normal', sort: 1, [field]: '9'.repeat(33) });
+    expect(response.status).toBe(400);
   });
 
   const dynamicCases = [

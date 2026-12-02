@@ -50,7 +50,7 @@ class TaskCheckItemDto implements TaskCheckItem {
 
   @IsOptional()
   @IsString()
-  @MaxLength(16)
+  @MaxLength(64)
   unit!: string;
 
   @IsOptional()

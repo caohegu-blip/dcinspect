@@ -12,7 +12,7 @@
 
 ```text
 npm test
-24 test files / 163 tests passed
+24 test files / 168 tests passed
 
 npm run type:check
 server passed / client passed
@@ -109,7 +109,9 @@ Postman CLI 额外验证 admin 登录：201、JWT 字符串断言 1/1 通过。W
 5. Thai 任务提交错误以快照 `nameTh` 插值，空值回退中文；三个业务错误均有真实 HTTP 验证。
 6. 点检项目更新 DTO 恢复与创建一致的字段长度约束，七组超长 PATCH 真实 HTTP 回归覆盖。
 
-修复后 24 文件 / 163 测试通过，服务端和客户端 typecheck、ESLint、Stylelint、生产构建均通过；最终构建的真实 HTTP 冒烟仍为 23/23。已在原有 SQLite 数据上验证 v3、修复标记和温湿度泰语 18–27℃ / 40–60% 标准。
+7. 复审追加发现单位字段在主数据无长度限制而任务快照仅容纳 16 字符，已统一创建/更新/任务快照为 64；数值范围字段恢复 32 字符上限。五项 HTTP 回归先失败后通过。
+
+修复后 24 文件 / 168 测试通过，服务端和客户端 typecheck、ESLint、Stylelint、生产构建均通过；最终构建的真实 HTTP 冒烟仍为 23/23。已在原有 SQLite 数据上验证 v3、修复标记和温湿度泰语 18–27℃ / 40–60% 标准。
 
 ## 剩余非阻塞项
 
