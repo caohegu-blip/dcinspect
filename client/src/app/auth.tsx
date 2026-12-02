@@ -1,5 +1,5 @@
 import { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
-import { axiosForBackend, clearSession, SESSION_EVENT, type LocalProfile } from '../api/http';
+import { axiosForBackend, clearSession, replaceSession, SESSION_EVENT, type LocalProfile } from '../api/http';
 
 type AuthState = { user: LocalProfile | null; loading: boolean };
 const AuthContext = createContext<AuthState>({ user: null, loading: true });
@@ -9,6 +9,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     let request = 0;
     const update = async () => {
       const version = ++request;
+      setState((previous) => ({ ...previous, loading: true }));
       if (!localStorage.getItem('dcinspect.accessToken')) { setState({ user: null, loading: false }); return; }
       try {
         const { data } = await axiosForBackend.get<LocalProfile>('/api/auth/me');
@@ -22,9 +23,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
   return <AuthContext.Provider value={state}>{children}</AuthContext.Provider>;
 }
+export function sessionDestination(user: LocalProfile | null, pathname: string): '/login' | '/account/password' | null {
+  if (!user) return '/login';
+  return user.mustChangePassword && pathname !== '/account/password' ? '/account/password' : null;
+}
+
 export const useAuth = () => useContext(AuthContext);
 export function CanRole({ roles, children, fallback = null }: { roles: string[]; children: ReactNode; fallback?: ReactNode }) {
   const { user } = useAuth();
   return <>{user && roles.includes(user.role) ? children : fallback}</>;
 }
-export { clearSession as logout };
+export { clearSession as logout, replaceSession };

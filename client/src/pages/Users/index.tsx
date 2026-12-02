@@ -1,0 +1,76 @@
+import { useEffect, useMemo, useState } from 'react';
+import { useTranslation } from 'react-i18next';
+import { toast } from 'sonner';
+import { Copy, Pencil, Plus, RotateCcw, Users, Power } from 'lucide-react';
+import { useAuth } from '@client/src/app/auth';
+import { createManagedUser, listManagedUsers, resetManagedPassword, updateManagedUser } from '@client/src/api/users';
+import { errorMessage } from '@client/src/api/http';
+import { Modal } from '@client/src/components/Modal';
+import { useLocalizedField } from '@client/src/hooks/use-localized-field';
+import { formatNumber } from '@client/src/utils/format-locale';
+import type { CreateUserRequest, ManagedUser, UpdateUserRequest } from '@shared/api.interface';
+import UserFormDialog from './UserFormDialog';
+
+export default function UsersPage() {
+  const { user } = useAuth();
+  const { t } = useTranslation(['ui', 'common']);
+  const { field, language } = useLocalizedField();
+  const [users, setUsers] = useState<ManagedUser[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<unknown>(null);
+  const [search, setSearch] = useState('');
+  const [filter, setFilter] = useState('all');
+  const [open, setOpen] = useState(false);
+  const [editing, setEditing] = useState<ManagedUser | null>(null);
+  const [initialPassword, setInitialPassword] = useState<string | null>(null);
+  const [busyId, setBusyId] = useState<string | null>(null);
+  // The route is protected as well; this guard prevents any fetch if mounted independently.
+  const isAdmin = user?.role === 'admin';
+  const load = () => { setLoading(true); setLoadError(null); return listManagedUsers().then(setUsers).catch(setLoadError).finally(() => setLoading(false)); };
+  useEffect(() => { if (isAdmin) void load(); }, [isAdmin]);
+  const visible = useMemo(() => users.filter((account) => {
+    const matchesStatus = filter === 'all' || (filter === 'enabled' ? account.enabled : !account.enabled);
+    const query = search.trim().toLocaleLowerCase();
+    return matchesStatus && (!query || [account.name, account.nameTh, account.username, account.employeeId].some((value) => value?.toLocaleLowerCase().includes(query)));
+  }), [users, search, filter]);
+  if (user?.role !== 'admin') return <div className="panel empty"><div className="empty-title">{t('forbiddenError', { ns: 'common' })}</div></div>;
+
+  async function save(payload: CreateUserRequest | UpdateUserRequest) {
+    if (editing) {
+      if (!window.confirm(t('userEditConfirm', { name: field(editing.name, editing.nameTh) }))) return;
+      await updateManagedUser(editing.id, payload as UpdateUserRequest);
+      toast.success(t('userSaved'));
+    } else {
+      const result = await createManagedUser(payload as CreateUserRequest);
+      setInitialPassword(result.initialPassword);
+      toast.success(t('userCreated'));
+    }
+    setOpen(false); setEditing(null);
+    void load();
+  }
+  async function toggle(account: ManagedUser) {
+    if (!window.confirm(t(account.enabled ? 'userDisableConfirm' : 'userEnableConfirm', { name: field(account.name, account.nameTh) }))) return;
+    setBusyId(account.id);
+    try {
+      await updateManagedUser(account.id, { enabled: !account.enabled });
+      toast.success(t('userSaved')); await load();
+    } catch (failure) { toast.error(errorMessage(failure)); }
+    finally { setBusyId(null); }
+  }
+  async function reset(account: ManagedUser) {
+    if (!window.confirm(t('userResetConfirm', { name: field(account.name, account.nameTh) }))) return;
+    setBusyId(account.id);
+    try {
+      const result = await resetManagedPassword(account.id);
+      setInitialPassword(result.initialPassword);
+      await load();
+    } catch (failure) { toast.error(errorMessage(failure)); }
+    finally { setBusyId(null); }
+  }
+  async function copyPassword() {
+    if (!initialPassword) return;
+    try { await navigator.clipboard.writeText(initialPassword); toast.success(t('userPasswordCopied')); }
+    catch { toast.error(t('userCopyFailed')); }
+  }
+  return <div><header className="page-head"><div><div className="eyebrow">{t('userEyebrow')}</div><h1 className="page-title">{t('userTitle')}</h1><p className="page-desc">{t('userDescription')}</p></div><button className="btn btn-primary" onClick={() => { setEditing(null); setOpen(true); }}><Plus size={16} />{t('userCreate')}</button></header><div className="panel toolbar account-toolbar"><input className="input" type="search" aria-label={t('userSearch')} placeholder={t('userSearch')} value={search} onChange={(event) => setSearch(event.target.value)} /><select className="select" aria-label={t('userFilter')} value={filter} onChange={(event) => setFilter(event.target.value)}><option value="all">{t('all', { ns: 'common' })}</option><option value="enabled">{t('enabled', { ns: 'common' })}</option><option value="disabled">{t('disabled', { ns: 'common' })}</option></select><span className="toolbar-count">{t('totalCount', { ns: 'common', count: formatNumber(visible.length, language) })}</span></div>{loading ? <div className="panel empty"><span className="spinner" />{t('loading', { ns: 'common' })}</div> : loadError ? <div className="panel empty"><div className="empty-title">{errorMessage(loadError)}</div><button className="btn btn-primary empty-action" onClick={() => void load()}>{t('retry', { ns: 'common' })}</button></div> : visible.length ? <div className="data-list">{visible.map((account) => <article className="panel data-card" key={account.id}><div className={`status-line ${account.enabled ? 'green' : 'amber'}`} /><div className="card-main"><div className="card-tags"><span className={`badge ${account.enabled ? 'badge-green' : 'badge-gray'}`}>{t(account.enabled ? 'enabled' : 'disabled', { ns: 'common' })}</span><span className="badge badge-blue">{t(account.role === 'admin' ? 'roleAdmin' : 'roleInspector', { ns: 'common' })}</span>{account.mustChangePassword ? <span className="badge badge-amber">{t('userMustChange')}</span> : null}</div><div className="card-title card-title-spaced break-words">{field(account.name, account.nameTh)}</div><div className="card-meta break-words"><span>{t('username')}: {account.username}</span><span>{t('userEmployeeId')}: {account.employeeId}</span></div></div><div className="account-actions"><button className="btn btn-ghost btn-sm" disabled={busyId !== null} onClick={() => { setEditing(account); setOpen(true); }}><Pencil size={14} />{t('edit', { ns: 'common' })}</button><button className="btn btn-ghost btn-sm" disabled={busyId !== null} onClick={() => void toggle(account)}><Power size={14} />{t(account.enabled ? 'disable' : 'enable', { ns: 'common' })}</button><button className="btn btn-soft btn-sm" disabled={busyId !== null} onClick={() => void reset(account)}><RotateCcw size={14} />{t('userResetPassword')}</button></div></article>)}</div> : <div className="panel empty"><div className="empty-icon"><Users size={23} /></div><div className="empty-title">{t('userEmptyTitle')}</div><p>{t('userEmptyDescription')}</p></div>}<UserFormDialog open={open} initial={editing} onClose={() => setOpen(false)} onSave={save} /><Modal open={initialPassword !== null} title={t('userTemporaryPassword')} onClose={() => setInitialPassword(null)}><p className="modal-desc">{t('userTemporaryHelp')}</p><output className="account-secret" aria-label={t('userTemporaryPassword')}>{initialPassword}</output><div className="modal-actions account-actions"><button className="btn btn-ghost" onClick={() => setInitialPassword(null)}>{t('close', { ns: 'common' })}</button><button className="btn btn-primary" onClick={() => void copyPassword()}><Copy size={16} />{t('userCopyPassword')}</button></div></Modal></div>;
+}

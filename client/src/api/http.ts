@@ -1,10 +1,15 @@
 import axios from 'axios';
 import { normalizeLocale } from '@shared/locale';
-import type { LocalProfile } from '@shared/api.interface';
+import type { LocalProfile, LoginResult } from '@shared/api.interface';
 export type { LocalProfile } from '@shared/api.interface';
 import { i18n } from '../i18n';
 
 export const SESSION_EVENT = 'dcinspect-auth-change';
+export function replaceSession(result: LoginResult) {
+  localStorage.setItem('dcinspect.accessToken', result.accessToken);
+  localStorage.setItem('dcinspect.user', JSON.stringify(result.user));
+  window.dispatchEvent(new Event(SESSION_EVENT));
+}
 export function clearSession() {
   localStorage.removeItem('dcinspect.accessToken');
   localStorage.removeItem('dcinspect.user');
@@ -19,7 +24,9 @@ axiosForBackend.interceptors.request.use((config) => {
   return config;
 });
 axiosForBackend.interceptors.response.use((response) => response, (error) => {
-  if (error.response?.status === 401 && error.config?.url !== '/api/auth/login') clearSession();
+  const requestToken = error.config?.headers?.Authorization;
+  if (error.response?.status === 401 && error.config?.url !== '/api/auth/login'
+    && typeof requestToken === 'string' && requestToken === `Bearer ${localStorage.getItem('dcinspect.accessToken')}`) clearSession();
   return Promise.reject(error);
 });
 export interface LocalizedError {

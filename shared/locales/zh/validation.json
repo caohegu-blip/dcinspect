@@ -22,5 +22,9 @@
   "planRequired": "请完整填写中文名称、新记录泰语名称、机房、模板和执行人",
   "cronInvalid": "Cron 表达式无效，请使用五段式“分 时 日 月 周”",
   "deadlinePositive": "截止时长必须大于 0",
-  "executorInvalid": "执行人无效，请重新选择"
+  "executorInvalid": "执行人无效，请重新选择",
+  "passwordFieldsRequired": "请填写所有密码字段",
+  "passwordMismatch": "两次输入的新密码不一致",
+  "userFieldsRequired": "请填写用户名、工号及中文和泰语姓名",
+  "userIdentifierInvalid": "用户名和工号仅可使用英文字母、数字、点、下划线及短横线"
 }

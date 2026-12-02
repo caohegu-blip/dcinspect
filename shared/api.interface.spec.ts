@@ -8,7 +8,7 @@ import type {
 
 describe('bilingual API contracts', () => {
   it('exposes Thai fields and distinct create/update master-data contracts', () => {
-    const user: LocalProfile = { id: 'u', name: '张', nameTh: 'จาง', username: 'u', employeeId: '1', role: 'admin' };
+    const user: LocalProfile = { id: 'u', name: '张', nameTh: 'จาง', username: 'u', employeeId: '1', role: 'admin', mustChangePassword: false };
     const room: MachineRoom = { id: 'r', code: 'R', name: '机房', nameTh: 'ห้อง', address: null, addressTh: null, lat: null, lng: null, ownerId: null, ownerName: null, ownerNameTh: null, enabled: true, createdAt: '' };
     const createRoom: CreateRoomRequest = { code: 'R', name: '机房', nameTh: 'ห้อง', ownerNameTh: 'เจ้าของ' };
     const updateRoom: UpdateRoomRequest = { nameTh: null, ownerNameTh: null };

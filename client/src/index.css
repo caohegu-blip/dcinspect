@@ -154,3 +154,19 @@ button:disabled { cursor: not-allowed; opacity: .55; }
 .photo-open-image { width: 100%; height: 100%; object-fit: cover; }
 .photo-remove { position: absolute; right: 4px; top: 4px; display: flex; width: 36px; height: 36px; align-items: center; justify-content: center; border: 0; border-radius: 999px; background: rgba(0,0,0,.65); color: white; }
 .language-switcher { display: flex; gap: 6px; margin-top: 14px; }
+
+/* Personal accounts and password change */
+.account-toolbar .input { width: min(320px, 100%); min-width: 0; }
+.account-toolbar .select { width: min(180px, 100%); min-width: 0; }
+.account-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.account-actions .btn { min-height: 36px; }
+.account-form { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+.account-form.thai-first .th-field, .account-form:not(.thai-first) .zh-field { border-color: #b7caf4; background: #f4f7ff; }
+.account-secret { display: block; padding: 14px; border: 1px solid var(--line); border-radius: 10px; background: var(--canvas); overflow-wrap: anywhere; font-size: 16px; font-weight: 700; user-select: all; }
+.account-password-link { min-height: 40px; margin-top: 12px; }
+.password-page { min-height: 100vh; padding: 22px 16px 42px; background: linear-gradient(160deg, #edf4ff, #f8fafc); }
+.password-top { width: min(900px, 100%); margin: 0 auto 48px; display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; }
+.password-top .brand { color: var(--ink); min-width: 0; }
+.password-form { margin: 0 auto; }
+.password-form .page-title { margin-top: 12px; }
+@media (max-width: 767px) { .account-form { grid-template-columns: 1fr; } .account-toolbar .input, .account-toolbar .select { width: 100%; } .password-top { margin-bottom: 24px; } .password-form { padding: 24px 18px; } .account-actions { width: 100%; } }
