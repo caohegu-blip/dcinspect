@@ -1,6 +1,8 @@
 import { compare, hash } from 'bcryptjs';
 import { spawnSync } from 'node:child_process';
+import { EventEmitter } from 'node:events';
 import { join } from 'node:path';
+import { readSecretFromTerminal } from '../../bootstrap-admin-cli';
 import { describe, expect, it } from 'vitest';
 import { createLocalDatabase } from '../../database/database';
 import { users } from '../../database/schema';
@@ -116,6 +118,34 @@ describe('local administrator bootstrap', () => {
     } finally {
       database.close();
     }
+  });
+
+  it('deletes whole Unicode graphemes and ignores split terminal escape sequences', async () => {
+    class FakeTerminalInput extends EventEmitter {
+      readonly isTTY = true;
+      readonly rawModes: boolean[] = [];
+      setRawMode(enabled: boolean): this { this.rawModes.push(enabled); return this; }
+      setEncoding(): this { return this; }
+      resume(): this { return this; }
+      pause(): this { return this; }
+    }
+    class FakeTerminalOutput {
+      readonly isTTY = true;
+      readonly writes: string[] = [];
+      write(value: string): boolean { this.writes.push(value); return true; }
+    }
+    const input = new FakeTerminalInput();
+    const output = new FakeTerminalOutput();
+    const result = readSecretFromTerminal('Password: ', input, output);
+
+    input.emit('data', 'StrongPass12🙂é');
+    input.emit('data', '\u001b');
+    input.emit('data', '[D');
+    input.emit('data', '\u007f\u007f\r');
+
+    await expect(result).resolves.toBe('StrongPass12');
+    expect(input.rawModes).toEqual([true, false]);
+    expect(output.writes).toEqual(['Password: ', '\n']);
   });
 
   it('rejects piped secrets at the CLI boundary without echoing them', () => {

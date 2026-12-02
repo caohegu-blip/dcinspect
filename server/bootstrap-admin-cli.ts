@@ -7,18 +7,44 @@ function readVisible(message: string): Promise<string> {
   return readline.question(message).finally(() => readline.close());
 }
 
-function readSecret(message: string): Promise<string> {
-  if (!process.stdin.isTTY || !process.stdout.isTTY || !process.stdin.setRawMode) {
+interface SecretTerminalInput {
+  isTTY?: boolean;
+  setRawMode?: (enabled: boolean) => unknown;
+  setEncoding: (encoding: BufferEncoding) => unknown;
+  resume: () => unknown;
+  pause: () => unknown;
+  on: (event: 'data', listener: (chunk: Buffer | string) => void) => unknown;
+  off: (event: 'data', listener: (chunk: Buffer | string) => void) => unknown;
+}
+
+interface SecretTerminalOutput {
+  isTTY?: boolean;
+  write: (value: string) => unknown;
+}
+
+const graphemeSegmenter = new Intl.Segmenter(undefined, { granularity: 'grapheme' });
+
+function removeLastGrapheme(value: string): string {
+  const segments = Array.from(graphemeSegmenter.segment(value));
+  return segments.slice(0, -1).map((entry) => entry.segment).join('');
+}
+
+export function readSecretFromTerminal(
+  message: string,
+  input: SecretTerminalInput = process.stdin,
+  output: SecretTerminalOutput = process.stdout,
+): Promise<string> {
+  if (!input.isTTY || !output.isTTY || !input.setRawMode) {
     return Promise.reject(new Error('An interactive terminal is required; piped secrets are not accepted.'));
   }
 
   return new Promise((resolve, reject) => {
     let value = '';
-    const input = process.stdin;
-    const output = process.stdout;
+    let escapeState: 'none' | 'escape' | 'csi' | 'ss3' = 'none';
+    const setRawMode = input.setRawMode!.bind(input);
     const finish = (error?: Error) => {
       input.off('data', onData);
-      input.setRawMode(false);
+      setRawMode(false);
       input.pause();
       output.write('\n');
       if (error) reject(error);
@@ -34,8 +60,22 @@ function readSecret(message: string): Promise<string> {
           finish();
           return;
         }
-        if (character === '\u0008' || character === '\u007f') {
-          value = value.slice(0, -1);
+        if (escapeState === 'escape') {
+          escapeState = character === '[' ? 'csi' : character === 'O' ? 'ss3' : 'none';
+          continue;
+        }
+        if (escapeState === 'csi') {
+          if (character >= '@' && character <= '~') escapeState = 'none';
+          continue;
+        }
+        if (escapeState === 'ss3') {
+          escapeState = 'none';
+          continue;
+        }
+        if (character === '\u001b') {
+          escapeState = 'escape';
+        } else if (character === '\u0008' || character === '\u007f') {
+          value = removeLastGrapheme(value);
         } else if (character >= ' ') {
           value += character;
         }
@@ -44,7 +84,7 @@ function readSecret(message: string): Promise<string> {
 
     output.write(message);
     input.setEncoding('utf8');
-    input.setRawMode(true);
+    setRawMode(true);
     input.resume();
     input.on('data', onData);
   });
@@ -57,7 +97,7 @@ async function main(): Promise<void> {
 
   const database = createLocalDatabase(defaultDatabasePath());
   const prompt: BootstrapPrompt = (message, options) => options?.secret
-    ? readSecret(message)
+    ? readSecretFromTerminal(message)
     : readVisible(message);
   try {
     await runBootstrapAdminCli(database.db, prompt, (message) => console.log(message));
@@ -66,7 +106,9 @@ async function main(): Promise<void> {
   }
 }
 
-main().catch((error: unknown) => {
-  console.error(error instanceof Error ? error.message : 'Administrator bootstrap failed.');
-  process.exitCode = 1;
-});
+if (require.main === module) {
+  void main().catch((error: unknown) => {
+    console.error(error instanceof Error ? error.message : 'Administrator bootstrap failed.');
+    process.exitCode = 1;
+  });
+}

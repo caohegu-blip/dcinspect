@@ -102,3 +102,31 @@ npm test -- server/modules/auth/bootstrap-admin.spec.ts
 - 无阻塞问题。
 - `npm run bootstrap:admin` 明确要求在本机真实交互终端运行；CI、管道和重定向场景会安全失败，这是设计行为。
 - 首管理员强密码策略在本阶段确定为“至少 12 字符 + 大写/小写/数字/符号 + 最多 72 UTF-8 字节”，后续账号 API 应复用同一校验函数，避免策略漂移。
+
+## 评审修复：Unicode 密码编辑
+
+评审发现无回显输入逐码点读取字符，却用 `slice(0, -1)` 按 UTF-16 code unit 退格；对 emoji 等补充平面字符退格会留下不可再次输入的孤立代理项。终端方向键等 ANSI 转义序列的尾部也可能被误记入密码。
+
+### RED
+
+命令：
+
+```text
+npm test -- server/modules/auth/bootstrap-admin.spec.ts
+```
+
+新增可测试终端流用例，输入 `StrongPass12🙂é`、跨数据块的左方向键序列，再执行两次退格。预期结果为 `StrongPass12`，且密码不能回显。观察到用例失败：`readSecretFromTerminal is not a function`，证明原实现没有可隔离验证的终端编辑入口；原逻辑同时会按 UTF-16 单元截断并保留转义序列尾部。
+
+### 修复
+
+- 将无回显读取提取为可注入终端流的 `readSecretFromTerminal`，生产路径仍只使用真实 TTY。
+- 使用 `Intl.Segmenter` 按 Unicode grapheme cluster 删除最后一个用户可见字符，emoji 与组合字符不会留下孤立代理项或残缺组合。
+- 增加跨数据块 ANSI CSI/SS3 状态处理，完整忽略方向键等转义序列及其尾部。
+- 增加直接执行保护，测试导入 CLI 模块不会启动 bootstrap 主流程。
+
+### GREEN
+
+- `npm test -- server/modules/auth/bootstrap-admin.spec.ts`
+  - 1 file passed，7 tests passed。
+- `npm run type:check:server`
+  - 通过，无 TypeScript 错误。
