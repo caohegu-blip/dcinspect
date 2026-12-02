@@ -61,3 +61,8 @@ export async function generateAllTasks(): Promise<number> {
   );
   return res.data.created;
 }
+
+export async function reassignTask(id: string, executorId: string): Promise<CheckTask> {
+  const res = await axiosForBackend.post<CheckTask>(`/api/tasks/${id}/reassign`, { executorId });
+  return res.data;
+}

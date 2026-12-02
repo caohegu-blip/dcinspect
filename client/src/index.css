@@ -170,3 +170,6 @@ button:disabled { cursor: not-allowed; opacity: .55; }
 .password-form { margin: 0 auto; }
 .password-form .page-title { margin-top: 12px; }
 @media (max-width: 767px) { .account-form { grid-template-columns: 1fr; } .account-toolbar .input, .account-toolbar .select { width: 100%; } .password-top { margin-bottom: 24px; } .password-form { padding: 24px 18px; } .account-actions { width: 100%; } }
+.assignment-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.assignment-actions .btn { min-height: 36px; }
+@media (max-width: 560px) { .assignment-actions { width: 100%; } .assignment-actions .btn { flex: 1 1 100%; } }

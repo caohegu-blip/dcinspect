@@ -52,7 +52,7 @@ export default function TaskExecutePage() {
   };
   useEffect(() => { void load(); }, [id]);
   const completed = items.filter((item) => Boolean(item.result)).length;
-  const readOnly = task?.status === 'completed';
+  const readOnly = task?.status === 'completed' || task?.executorId !== profile?.id;
   const current = items[active];
   const update = (index: number, next: TaskCheckItem) => setItems((old) => old.map((item, itemIndex) => itemIndex === index ? next : item));
 
@@ -71,6 +71,7 @@ export default function TaskExecutePage() {
   }
 
   if (loading) return <div className="panel empty"><Loader2 className="spin" size={26} /><p>{t('executeLoading')}</p></div>;
+  if (loadError && httpStatus(loadError) === 403) return <div className="panel empty"><AlertTriangle size={26} /><div className="empty-title">{errorMessage(loadError)}</div><Link className="btn btn-primary empty-action" to="/tasks">{t('executeReturnTasks')}</Link></div>;
   if (loadError && httpStatus(loadError) === 404) return <div className="panel empty"><AlertTriangle size={26} /><div className="empty-title">{t('executeNotFound')}</div><Link className="btn btn-primary empty-action" to="/tasks">{t('executeReturnTasks')}</Link></div>;
   if (loadError) return <div className="panel empty"><AlertTriangle size={26} /><div className="empty-title">{errorMessage(loadError)}</div><button className="btn btn-primary empty-action" onClick={() => void load()}>{t('retry', { ns: 'common' })}</button></div>;
   if (!task) return <div className="panel empty"><AlertTriangle size={26} /><div className="empty-title">{t('executeNotFound')}</div><Link className="btn btn-primary empty-action" to="/tasks">{t('executeReturnTasks')}</Link></div>;

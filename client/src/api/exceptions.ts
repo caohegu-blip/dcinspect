@@ -51,3 +51,8 @@ export async function acceptException(
   );
   return res.data;
 }
+
+export async function reassignException(id: string, handlerId: string): Promise<ExceptionOrder> {
+  const res = await axiosForBackend.post<ExceptionOrder>(`/api/exceptions/${id}/reassign`, { handlerId });
+  return res.data;
+}
