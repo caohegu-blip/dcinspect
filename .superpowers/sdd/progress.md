@@ -2,11 +2,11 @@
 
 - 阶段 1 翻译基础设施与契约：complete（bc3e15a，独立审查 APPROVED）
 - 阶段 2 SQLite 迁移与双语基础数据：complete（14d031e + e7148a7 + db85701，独立审查 APPROVED）
-- 阶段 3 任务与异常双语快照：complete（4e1b215 + ab77df3，独立审查 APPROVED；待最终回归补 overdue 并发专用测试）
+- 阶段 3 任务与异常双语快照：complete（4e1b215 + ab77df3 + e350ef5，独立审查 APPROVED；已补 pending/overdue 并发专用回归）
 - 阶段 4 后端错误与验证本地化：complete（b31ac00 + 802841b + 17546a3 + 7f55947 + cb5c682）
 - 阶段 5 全页面中泰翻译：complete（本分支阶段 5/6 提交；见 `.superpowers/sdd/phase-5-6-report.md`）
 - 阶段 6 双语维护表单：complete（本分支阶段 5/6 提交；见 `.superpowers/sdd/phase-5-6-report.md`）
-- 阶段 7 全量验证、真实 HTTP、桌面/移动浏览器验收、合并推送：pending
+- 阶段 7 全量验证、真实 HTTP、桌面/移动浏览器验收、合并推送：in_progress（验证证据见 `.superpowers/sdd/phase-7-report.md`；待最终审查、合并与推送）
 
 最终验收附加检查：
 - 活跃前端固定中泰文案硬编码扫描清零（注释/日志/业务默认值除外并人工复核）

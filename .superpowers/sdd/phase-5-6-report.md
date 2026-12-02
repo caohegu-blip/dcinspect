@@ -2,7 +2,7 @@
 
 ## 状态
 
-DONE：阶段 5 全前端中泰翻译与阶段 6 双语维护表单全部完成，自动化验证全部通过。阶段 7 的真实浏览器与 HTTP 验收仍按实施计划独立保留为 pending。
+DONE：阶段 5 全前端中泰翻译与阶段 6 双语维护表单全部完成，自动化验证全部通过。阶段 7 的真实浏览器与 HTTP 验收已完成，证据见 `.superpowers/sdd/phase-7-report.md`。
 
 ## 页面与字段矩阵
 
@@ -71,5 +71,25 @@ Thai 业务字段为空时统一通过 `useLocalizedField` / `localizedField` �
 
 ## Concerns
 
-1. 阶段 7 的真实 HTTP `Accept-Language` 冒烟、admin/inspector 双语权限回归、桌面与 375px 浏览器截图尚未执行；这些不属于本次阶段 5+6 交付范围。
-2. Vite 构建仍提示主 chunk 超过 500 kB；本次未做无关的代码分割重构。
+1. 阶段 7 已完成真实 HTTP、admin/inspector 双语权限、桌面与 375px 浏览器验收；详见 `.superpowers/sdd/phase-7-report.md`。
+2. Vite 构建仍提示主 chunk 超过 500 kB；这是非阻塞性能提示，本次未做无关的代码分割重构。
+
+## 独立审查修复闭环
+
+| 编号 | 原失败场景 | 修复提交/实现 | 自动化证据 |
+| --- | --- | --- | --- |
+| I1 | 编辑清空被序列化为 `undefined`，旧 Thai/负责人/描述仍保留 | `60f82e1`：create/update payload 分型，更新以 `null` 明确清空，DTO/Service 支持 nullable | `form-payloads.spec.ts`；`local-sqlite.services.spec.ts` 四类真实写入再读回 |
+| I2 | 管理页失败伪装为空数据，TaskExecute 失败伪装 404，无全局 404 | `86401b8`：loading/error/empty/retry，TaskExecute 状态区分，本地化 NotFound | `localization-source-contract.spec.ts` 状态契约；HTTP error helper 测试 |
+| I3 | 源码契约漏共享组件、可见属性、别名、英文和伪 helper | `e8c0a3f` + `8289b32`：全活跃 TSX AST 扫描、helper 绑定来源、别名传播、description/数组字段和失败 fixture | `localization-source-contract.spec.ts` 10 tests |
+| I4 | 品牌副标题、登录页 footer、小时单位硬编码 | `e8c0a3f`：全部进入中泰资源 | 资源对称/重复 key 测试与可见文案 AST 契约 |
+| I5 | 缺少相对截止时间，计数/序号未统一本地化 | `e8c0a3f`：Bangkok 相对时间与 `formatNumber` 全面接入 | `format-locale.spec.ts`；数字出口 AST 契约 |
+| I6 | 已提交任务和异常照片无法打开大图 | `e350ef5`：共享 `PhotoGallery` + `PhotoZoomDialog` | `PhotoGallery.spec.ts` 4 tests |
+| I7 | 空/HTML/未知响应和原生 Error 直出技术消息；feature fallback 覆盖 network/403 | `86401b8`：可信 envelope、当前请求语言校验、network/403 优先 | `http.spec.ts` 覆盖旧语言、网络、403、未知响应；PhotoCapture fallback 契约 |
+| I8 | 错误 state 保存已翻译字符串，切换语言仍显示旧语言 | `86401b8`：state 保存结构化错误/translation key，渲染时求值 | error-state AST 契约与 HTTP language tests |
+| I9 | Stats 按中文房间名合并，Thai 身份任意 | `e350ef5` + `8289b32`：按 roomId 聚合并在 API 返回稳定 roomId，legacy 使用复合策略 | 同名不同 roomId、Thai 名变更、完全同名测试 |
+| M1 | 死状态/error helper 与页面平行映射 | `e8c0a3f`：删除旧 helper，页面使用统一格式化/翻译契约 | typecheck + source contract |
+| M2 | <768 双语表单仍双列，部分触控目标不足 36px | `e350ef5`：断点与触控尺寸修复 | `responsive-layout.spec.ts` |
+| M3 | 报告无法逐项审计 | 本节逐项列出失败、修复和测试 | 本报告 + 独立复审 |
+| 附加 | overdue 并发提交缺专用回归 | `e350ef5`：pending/overdue 参数化 | `local-sqlite.services.spec.ts` 并发用例 |
+
+审查后最新定向验证：`localization-source-contract.spec.ts` 与 `local-sqlite.services.spec.ts` 共 27 tests 通过；完整验证由阶段 7 重新执行并记录。
