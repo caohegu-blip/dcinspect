@@ -12,6 +12,30 @@ const CURRENT_SCHEMA_VERSION = 4;
 const CREATE_SCHEMA_SQL = `
 CREATE TABLE IF NOT EXISTS seed_repair_markers (id TEXT PRIMARY KEY);
 CREATE TABLE IF NOT EXISTS users (id TEXT PRIMARY KEY, username TEXT NOT NULL UNIQUE, password_hash TEXT NOT NULL, name TEXT NOT NULL, name_th TEXT, employee_id TEXT NOT NULL UNIQUE, role TEXT NOT NULL, enabled INTEGER NOT NULL DEFAULT 1, must_change_password INTEGER NOT NULL DEFAULT 0, session_version INTEGER NOT NULL DEFAULT 0, _created_at TEXT NOT NULL, _updated_at TEXT NOT NULL);
+CREATE TRIGGER IF NOT EXISTS protect_last_personal_admin_update
+BEFORE UPDATE OF role, enabled ON users
+WHEN OLD.id NOT IN ('00000000-0000-4000-8000-000000000001', '00000000-0000-4000-8000-000000000002')
+  AND OLD.role = 'admin' AND OLD.enabled = 1
+  AND (NEW.role <> 'admin' OR NEW.enabled = 0)
+  AND (SELECT COUNT(*) FROM users WHERE role = 'admin' AND enabled = 1 AND id NOT IN ('00000000-0000-4000-8000-000000000001', '00000000-0000-4000-8000-000000000002')) <= 1
+BEGIN
+  SELECT RAISE(ABORT, 'LAST_PERSONAL_ADMIN');
+END;
+CREATE TRIGGER IF NOT EXISTS protect_last_personal_admin_delete
+BEFORE DELETE ON users
+WHEN OLD.id NOT IN ('00000000-0000-4000-8000-000000000001', '00000000-0000-4000-8000-000000000002')
+  AND OLD.role = 'admin' AND OLD.enabled = 1
+  AND (SELECT COUNT(*) FROM users WHERE role = 'admin' AND enabled = 1 AND id NOT IN ('00000000-0000-4000-8000-000000000001', '00000000-0000-4000-8000-000000000002')) <= 1
+BEGIN
+  SELECT RAISE(ABORT, 'LAST_PERSONAL_ADMIN');
+END;
+CREATE TRIGGER IF NOT EXISTS protect_legacy_shared_account_update
+BEFORE UPDATE OF enabled, password_hash ON users
+WHEN OLD.id IN ('00000000-0000-4000-8000-000000000001', '00000000-0000-4000-8000-000000000002')
+  AND (NEW.enabled <> 0 OR NEW.password_hash <> OLD.password_hash)
+BEGIN
+  SELECT RAISE(ABORT, 'LEGACY_SHARED_ACCOUNT_LOCKED');
+END;
 CREATE TABLE IF NOT EXISTS rooms (id TEXT PRIMARY KEY, code TEXT NOT NULL, name TEXT NOT NULL, name_th TEXT, address TEXT, address_th TEXT, lat TEXT, lng TEXT, owner_id TEXT, owner_name TEXT, owner_name_th TEXT, enabled INTEGER NOT NULL DEFAULT 1, _created_at TEXT NOT NULL, _created_by TEXT, _updated_at TEXT NOT NULL, _updated_by TEXT);
 CREATE TABLE IF NOT EXISTS check_items (id TEXT PRIMARY KEY, code TEXT NOT NULL, name TEXT NOT NULL, name_th TEXT, category TEXT NOT NULL, category_th TEXT, standard TEXT, standard_th TEXT, method TEXT, method_th TEXT, result_type TEXT NOT NULL DEFAULT 'normal_abnormal', unit TEXT, min_value TEXT, max_value TEXT, required INTEGER NOT NULL DEFAULT 1, photo_mode TEXT NOT NULL DEFAULT 'none', photo_count INTEGER NOT NULL DEFAULT 1, exception_level TEXT NOT NULL DEFAULT 'normal', sort INTEGER NOT NULL DEFAULT 0, enabled INTEGER NOT NULL DEFAULT 1, _created_at TEXT NOT NULL, _created_by TEXT, _updated_at TEXT NOT NULL, _updated_by TEXT);
 CREATE TABLE IF NOT EXISTS check_templates (id TEXT PRIMARY KEY, name TEXT NOT NULL, name_th TEXT, description TEXT, description_th TEXT, item_ids TEXT NOT NULL DEFAULT '[]', enabled INTEGER NOT NULL DEFAULT 1, _created_at TEXT NOT NULL, _created_by TEXT, _updated_at TEXT NOT NULL, _updated_by TEXT);

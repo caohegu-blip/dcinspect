@@ -12,6 +12,8 @@ import { IS_PUBLIC_KEY } from './auth.decorators';
 
 type LocalRequest = {
   headers: Record<string, string | string[] | undefined>;
+  method?: string;
+  originalUrl?: string;
   userContext?: LocalUser;
 };
 
@@ -38,11 +40,17 @@ export class LocalAuthGuard implements CanActivate {
     }
 
     try {
-      const payload = await this.jwtService.verifyAsync<{ sub?: string }>(
+      const payload = await this.jwtService.verifyAsync<{ sub?: string; sessionVersion?: number }>(
         authorization.slice('Bearer '.length),
       );
       if (!payload.sub) throw new LocalizedHttpException('errors.authInvalid', {}, HttpStatus.UNAUTHORIZED);
-      request.userContext = await this.authService.getCurrentUser(payload.sub);
+      request.userContext = await this.authService.getCurrentUser(payload.sub, payload.sessionVersion);
+      const path = request.originalUrl?.split('?')[0];
+      const forcedPasswordRoute = (request.method === 'GET' && path === '/api/auth/me')
+        || (request.method === 'POST' && path === '/api/auth/change-password');
+      if (request.userContext.mustChangePassword && !forcedPasswordRoute && request.originalUrl) {
+        throw new LocalizedHttpException('errors.passwordChangeRequired', {}, HttpStatus.FORBIDDEN);
+      }
       return true;
     } catch (error) {
       if (error instanceof LocalizedHttpException) throw error;

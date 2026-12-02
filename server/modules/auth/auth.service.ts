@@ -1,3 +1,4 @@
+import { randomBytes } from 'node:crypto';
 import {
   HttpStatus,
   Inject,
@@ -7,9 +8,10 @@ import {
 import { LocalizedHttpException } from '../../common/interfaces/localized-exception';
 import { JwtService } from '@nestjs/jwt';
 import { compare, hash } from 'bcryptjs';
-import { eq } from 'drizzle-orm';
+import { and, eq, ne, sql } from 'drizzle-orm';
 import { LOCAL_DATABASE, type LocalDatabase } from '../../database/database';
 import { checkItems, checkPlans, checkTemplates, rooms, seedRepairMarkers, users } from '../../database/schema';
+import { validateBootstrapPassword } from './bootstrap-admin';
 
 export type LocalRole = 'admin' | 'inspector';
 
@@ -17,14 +19,44 @@ export interface LocalUser {
   id: string;
   username: string;
   name: string;
-  nameTh?: string | null;
+  nameTh: string | null;
   employeeId: string;
   role: LocalRole;
+  mustChangePassword: boolean;
+}
+
+export interface SelectableUser {
+  id: string;
+  username: string;
+  name: string;
+  nameTh: string | null;
+  employeeId: string;
+  role: LocalRole;
+}
+
+export interface ManagedUser extends LocalUser {
+  enabled: boolean;
 }
 
 export interface LoginResult {
   accessToken: string;
   user: LocalUser;
+}
+
+interface CreateManagedUserInput {
+  username: string;
+  employeeId: string;
+  name: string;
+  nameTh: string;
+  role: LocalRole;
+}
+
+interface UpdateManagedUserInput {
+  employeeId?: string;
+  name?: string;
+  nameTh?: string;
+  role?: LocalRole;
+  enabled?: boolean;
 }
 
 @Injectable()
@@ -38,7 +70,7 @@ export class AuthService implements OnModuleInit {
     await this.ensurePatrolSeedData();
   }
 
-  async createUser(input: LocalUser & { password: string }): Promise<LocalUser> {
+  async createUser(input: Omit<LocalUser, 'mustChangePassword'> & { password: string }): Promise<LocalUser> {
     const existing = this.db
       .select({ id: users.id })
       .from(users)
@@ -55,8 +87,10 @@ export class AuthService implements OnModuleInit {
       employeeId: input.employeeId,
       role: input.role,
       enabled: true,
+      mustChangePassword: false,
+      sessionVersion: 0,
     }).run();
-    return this.toLocalUser(input);
+    return this.toLocalUser({ ...input, mustChangePassword: false });
   }
 
   async ensurePatrolSeedData(): Promise<void> {
@@ -157,32 +191,197 @@ export class AuthService implements OnModuleInit {
     if (!record || !record.enabled || !(await compare(password, record.passwordHash))) {
       throw new LocalizedHttpException('errors.authFailed', {}, HttpStatus.UNAUTHORIZED);
     }
+    return this.sessionResult(record);
+  }
 
+  async getCurrentUser(id: string, sessionVersion?: number): Promise<LocalUser> {
+    const record = this.db.select().from(users).where(eq(users.id, id)).get();
+    if (!record || !record.enabled) {
+      throw new LocalizedHttpException('errors.authInactive', {}, HttpStatus.UNAUTHORIZED);
+    }
+    if (sessionVersion === undefined || sessionVersion !== record.sessionVersion) {
+      throw new LocalizedHttpException('errors.authExpired', {}, HttpStatus.UNAUTHORIZED);
+    }
+    return this.toLocalUser(record);
+  }
+
+  listUsers(): SelectableUser[] {
+    return this.db
+      .select()
+      .from(users)
+      .where(eq(users.enabled, true))
+      .all()
+      .map((user) => this.toSelectableUser(user));
+  }
+
+  listManagedUsers(): ManagedUser[] {
+    return this.db.select().from(users).all().map((user) => this.toManagedUser(user));
+  }
+
+  async createManagedUser(input: CreateManagedUserInput): Promise<{ user: ManagedUser; initialPassword: string }> {
+    const values = {
+      username: input.username.trim(),
+      employeeId: input.employeeId.trim(),
+      name: input.name.trim(),
+      nameTh: input.nameTh.trim(),
+    };
+    this.assertIdentifierAvailable('username', values.username);
+    this.assertIdentifierAvailable('employeeId', values.employeeId);
+    const initialPassword = this.generateInitialPassword();
+    const passwordHash = await hash(initialPassword, 12);
+    try {
+      const created = this.db.insert(users).values({
+        ...values,
+        passwordHash,
+        role: input.role,
+        enabled: true,
+        mustChangePassword: true,
+        sessionVersion: 0,
+      }).returning().get();
+      return { user: this.toManagedUser(created), initialPassword };
+    } catch (error) {
+      this.rethrowDatabaseConflict(error);
+    }
+  }
+
+  updateManagedUser(id: string, input: UpdateManagedUserInput): ManagedUser {
+    const current = this.db.select().from(users).where(eq(users.id, id)).get();
+    if (!current) throw new LocalizedHttpException('errors.userNotFound', {}, HttpStatus.NOT_FOUND);
+    const patch: Partial<typeof users.$inferInsert> = {};
+    if (input.employeeId !== undefined) {
+      const employeeId = input.employeeId.trim();
+      this.assertIdentifierAvailable('employeeId', employeeId, id);
+      patch.employeeId = employeeId;
+    }
+    if (input.name !== undefined) patch.name = input.name.trim();
+    if (input.nameTh !== undefined) patch.nameTh = input.nameTh.trim();
+    if (input.role !== undefined) patch.role = input.role;
+    if (input.enabled !== undefined) patch.enabled = input.enabled;
+    if (Object.keys(patch).length === 0) {
+      throw new LocalizedHttpException('errors.noUpdateFields', {}, HttpStatus.BAD_REQUEST);
+    }
+    const invalidatesSession = (patch.role !== undefined && patch.role !== current.role)
+      || (patch.enabled === false && current.enabled);
+    patch.updatedAt = new Date().toISOString();
+    const updateValues = invalidatesSession
+      ? { ...patch, sessionVersion: sql`${users.sessionVersion} + 1` }
+      : patch;
+
+    try {
+      return this.db.transaction((tx) => {
+        const updated = tx.update(users).set(updateValues).where(eq(users.id, id)).returning().get();
+        if (patch.enabled === false && current.enabled) {
+          tx.update(checkPlans).set({ enabled: false, updatedAt: new Date().toISOString() })
+            .where(and(eq(checkPlans.executorId, id), eq(checkPlans.enabled, true)))
+            .run();
+        }
+        return this.toManagedUser(updated);
+      });
+    } catch (error) {
+      this.rethrowDatabaseConflict(error);
+    }
+  }
+
+  async resetPassword(id: string): Promise<{ initialPassword: string }> {
+    if (!this.db.select({ id: users.id }).from(users).where(eq(users.id, id)).get()) {
+      throw new LocalizedHttpException('errors.userNotFound', {}, HttpStatus.NOT_FOUND);
+    }
+    const initialPassword = this.generateInitialPassword();
+    const passwordHash = await hash(initialPassword, 12);
+    try {
+      this.db.update(users).set({
+        passwordHash,
+        mustChangePassword: true,
+        sessionVersion: sql`${users.sessionVersion} + 1`,
+        updatedAt: new Date().toISOString(),
+      }).where(eq(users.id, id)).run();
+    } catch (error) {
+      this.rethrowDatabaseConflict(error);
+    }
+    return { initialPassword };
+  }
+
+  async changePassword(id: string, currentPassword: string, newPassword: string): Promise<LoginResult> {
+    const current = this.db.select().from(users).where(eq(users.id, id)).get();
+    if (!current || !current.enabled) {
+      throw new LocalizedHttpException('errors.authInactive', {}, HttpStatus.UNAUTHORIZED);
+    }
+    if (!(await compare(currentPassword, current.passwordHash))) {
+      throw new LocalizedHttpException('errors.currentPasswordInvalid', {}, HttpStatus.UNAUTHORIZED);
+    }
+    try {
+      validateBootstrapPassword(newPassword);
+    } catch {
+      throw new LocalizedHttpException('errors.passwordWeak', {}, HttpStatus.BAD_REQUEST);
+    }
+    const passwordHash = await hash(newPassword, 12);
+    const updated = this.db.update(users).set({
+      passwordHash,
+      mustChangePassword: false,
+      sessionVersion: sql`${users.sessionVersion} + 1`,
+      updatedAt: new Date().toISOString(),
+    }).where(eq(users.id, id)).returning().get();
+    return this.sessionResult(updated);
+  }
+
+  private async sessionResult(record: typeof users.$inferSelect): Promise<LoginResult> {
     const user = this.toLocalUser(record);
     return {
       user,
       accessToken: await this.jwtService.signAsync({
         sub: user.id,
         username: user.username,
-        name: user.name,
-        nameTh: user.nameTh,
-        employeeId: user.employeeId,
         role: user.role,
+        sessionVersion: record.sessionVersion,
       }),
     };
   }
 
-  async getCurrentUser(id: string): Promise<LocalUser> {
-    const record = this.db.select().from(users).where(eq(users.id, id)).get();
-    if (!record || !record.enabled) throw new LocalizedHttpException('errors.authInactive', {}, HttpStatus.UNAUTHORIZED);
-    return this.toLocalUser(record);
+  private generateInitialPassword(): string {
+    return `Aa1!${randomBytes(18).toString('base64url')}`;
   }
 
-  async listUsers(): Promise<LocalUser[]> {
-    return this.db.select().from(users).where(eq(users.enabled, true)).all().map((user) => this.toLocalUser(user));
+  private assertIdentifierAvailable(field: 'username' | 'employeeId', value: string, exceptId?: string): void {
+    const column = field === 'username' ? users.username : users.employeeId;
+    const condition = exceptId ? and(eq(column, value), ne(users.id, exceptId)) : eq(column, value);
+    if (this.db.select({ id: users.id }).from(users).where(condition).get()) {
+      if (field === 'username') {
+        throw new LocalizedHttpException('errors.usernameExists', {}, HttpStatus.CONFLICT);
+      }
+      throw new LocalizedHttpException('errors.employeeIdExists', {}, HttpStatus.CONFLICT);
+    }
   }
 
-  private toLocalUser(user: Omit<Pick<typeof users.$inferSelect, 'id' | 'username' | 'name' | 'nameTh' | 'employeeId' | 'role'>, 'nameTh'> & { nameTh?: string | null }): LocalUser {
+  private rethrowDatabaseConflict(error: unknown): never {
+    const message = error instanceof Error ? error.message : '';
+    if (message.includes('LEGACY_SHARED_ACCOUNT_LOCKED')) {
+      throw new LocalizedHttpException('errors.legacyAccountLocked', {}, HttpStatus.CONFLICT);
+    }
+    if (message.includes('LAST_PERSONAL_ADMIN')) {
+      throw new LocalizedHttpException('errors.lastAdminRequired', {}, HttpStatus.CONFLICT);
+    }
+    if (message.includes('users.username')) {
+      throw new LocalizedHttpException('errors.usernameExists', {}, HttpStatus.CONFLICT);
+    }
+    if (message.includes('users.employee_id')) {
+      throw new LocalizedHttpException('errors.employeeIdExists', {}, HttpStatus.CONFLICT);
+    }
+    throw error;
+  }
+
+  private toLocalUser(user: Pick<typeof users.$inferSelect, 'id' | 'username' | 'name' | 'nameTh' | 'employeeId' | 'role' | 'mustChangePassword'>): LocalUser {
+    return {
+      id: user.id,
+      username: user.username,
+      name: user.name,
+      nameTh: user.nameTh,
+      employeeId: user.employeeId,
+      role: user.role as LocalRole,
+      mustChangePassword: user.mustChangePassword,
+    };
+  }
+
+  private toSelectableUser(user: Pick<typeof users.$inferSelect, 'id' | 'username' | 'name' | 'nameTh' | 'employeeId' | 'role'>): SelectableUser {
     return {
       id: user.id,
       username: user.username,
@@ -191,5 +390,9 @@ export class AuthService implements OnModuleInit {
       employeeId: user.employeeId,
       role: user.role as LocalRole,
     };
+  }
+
+  private toManagedUser(user: Pick<typeof users.$inferSelect, 'id' | 'username' | 'name' | 'nameTh' | 'employeeId' | 'role' | 'enabled' | 'mustChangePassword'>): ManagedUser {
+    return { ...this.toLocalUser(user), enabled: user.enabled };
   }
 }
