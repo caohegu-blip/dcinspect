@@ -106,7 +106,7 @@ describe('local SQLite patrol services', () => {
       exceptions: 1,
     });
     expect(stats.byRoom).toEqual([
-      { roomName: '一号机房', roomNameTh: 'ห้องเครื่องหนึ่ง', tasks: 1, completed: 1, exceptions: 1 },
+      { roomId, roomName: '一号机房', roomNameTh: 'ห้องเครื่องหนึ่ง', tasks: 1, completed: 1, exceptions: 1 },
     ]);
 
     database.close();
@@ -122,8 +122,8 @@ describe('local SQLite patrol services', () => {
     const secondTaskId = randomUUID();
 
     for (const task of [
-      { id: firstTaskId, roomId: firstRoomId, roomNameTh: 'ห้องหนึ่ง', taskNo: 'TASK-SAME-1' },
-      { id: secondTaskId, roomId: secondRoomId, roomNameTh: 'ห้องสอง', taskNo: 'TASK-SAME-2' },
+      { id: firstTaskId, roomId: firstRoomId, roomNameTh: 'ห้องเดียวกัน', taskNo: 'TASK-SAME-1' },
+      { id: secondTaskId, roomId: secondRoomId, roomNameTh: 'ห้องเดียวกัน', taskNo: 'TASK-SAME-2' },
     ]) {
       database.db.insert(checkTasks).values({
         ...task,
@@ -166,8 +166,8 @@ describe('local SQLite patrol services', () => {
 
     expect(stats.byRoom).toHaveLength(2);
     expect(stats.byRoom).toEqual(expect.arrayContaining([
-      { roomName: '同名机房', roomNameTh: 'ห้องหนึ่ง', tasks: 1, completed: 1, exceptions: 1 },
-      { roomName: '同名机房', roomNameTh: 'ห้องสอง', tasks: 1, completed: 1, exceptions: 1 },
+      { roomId: firstRoomId, roomName: '同名机房', roomNameTh: 'ห้องเดียวกัน', tasks: 1, completed: 1, exceptions: 1 },
+      { roomId: secondRoomId, roomName: '同名机房', roomNameTh: 'ห้องเดียวกัน', tasks: 1, completed: 1, exceptions: 1 },
     ]));
     database.close();
   });
@@ -226,7 +226,7 @@ describe('local SQLite patrol services', () => {
     const stats = await new StatsService(database.db).getStats();
 
     expect(stats.byRoom).toEqual([
-      { roomName: '同一机房', roomNameTh: 'ชื่อห้องใหม่', tasks: 2, completed: 1, exceptions: 1 },
+      { roomId, roomName: '同一机房', roomNameTh: 'ชื่อห้องใหม่', tasks: 2, completed: 1, exceptions: 1 },
     ]);
     database.close();
   });

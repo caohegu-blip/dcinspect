@@ -17,13 +17,15 @@ const RESOURCES: Record<string, Record<string, unknown>> = {
 const VISIBLE_ATTRIBUTES = new Set(['alt', 'aria-label', 'aria-description', 'aria-placeholder', 'aria-valuetext', 'description', 'emptyText', 'label', 'message', 'placeholder', 'title']);
 const VISIBLE_CALLS = new Set(['alert', 'confirm', 'setError', 'toast.error', 'toast.info', 'toast.success', 'toast.warning']);
 const BILINGUAL_PROPERTIES = new Set([
-  'name', 'nameTh', 'roomName', 'roomNameTh', 'planName', 'planNameTh',
+  'name', 'nameTh', 'roomName', 'roomNameTh', 'roomNames', 'roomNamesTh',
+  'planName', 'planNameTh', 'templateName', 'templateNameTh',
   'executorName', 'executorNameTh', 'itemName', 'itemNameTh',
   'reporterName', 'reporterNameTh', 'handlerName', 'handlerNameTh',
   'acceptorName', 'acceptorNameTh', 'ownerName', 'ownerNameTh',
-  'address', 'addressTh', 'standard', 'standardTh', 'method', 'methodTh',
-  'category', 'categoryTh',
+  'address', 'addressTh', 'description', 'descriptionTh',
+  'standard', 'standardTh', 'method', 'methodTh', 'category', 'categoryTh',
 ]);
+const TRANSACTIONAL_FREE_TEXT = new Set(['item.description', 'order.description', 'current.description']);
 const NUMERIC_INTERPOLATIONS = new Set(['count', 'number', 'completed', 'exceptions', 'rate', 'tasks', 'total']);
 
 function sourceFiles(directory: string): string[] {
@@ -136,11 +138,145 @@ function declaredNamespaces(source: ts.SourceFile): string[] {
   return namespaces;
 }
 
-function insideFieldCall(node: ts.Node, expression: ts.Expression, source: ts.SourceFile): boolean {
-  for (let current: ts.Node | undefined = node.parent; current && current !== expression.parent; current = current.parent) {
-    if (ts.isCallExpression(current) && current.expression.getText(source).split('.').at(-1) === 'field') return true;
+function localizedFieldHelpers(source: ts.SourceFile): Set<string> {
+  const helpers = new Set<string>();
+  const visit = (node: ts.Node) => {
+    if (ts.isVariableDeclaration(node)
+      && ts.isObjectBindingPattern(node.name)
+      && node.initializer
+      && ts.isCallExpression(node.initializer)
+      && node.initializer.expression.getText(source) === 'useLocalizedField') {
+      for (const element of node.name.elements) {
+        const exportedName = element.propertyName?.getText(source) ?? element.name.getText(source);
+        if (exportedName === 'field' && ts.isIdentifier(element.name)) helpers.add(element.name.text);
+      }
+    }
+    if (ts.isImportSpecifier(node)) {
+      const importedName = node.propertyName?.text ?? node.name.text;
+      const declaration = node.parent.parent.parent;
+      if (importedName === 'localizedField'
+        && ts.isImportDeclaration(declaration)
+        && ts.isStringLiteral(declaration.moduleSpecifier)
+        && declaration.moduleSpecifier.text === '@shared/localized-field') {
+        helpers.add(node.name.text);
+      }
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(source);
+  return helpers;
+}
+
+function insideLocalizedFieldCall(node: ts.Node, boundary: ts.Expression, helpers: Set<string>): boolean {
+  for (let current: ts.Node | undefined = node.parent; current && current !== boundary.parent; current = current.parent) {
+    if (ts.isCallExpression(current) && ts.isIdentifier(current.expression) && helpers.has(current.expression.text)) return true;
   }
   return false;
+}
+
+function isLocalizedMapSource(node: ts.PropertyAccessExpression, helpers: Set<string>): boolean {
+  const mapAccess = node.parent;
+  if (!ts.isPropertyAccessExpression(mapAccess) || mapAccess.expression !== node || mapAccess.name.text !== 'map') return false;
+  const call = mapAccess.parent;
+  if (!ts.isCallExpression(call)) return false;
+  const callback = call.arguments[0];
+  if (!callback || (!ts.isArrowFunction(callback) && !ts.isFunctionExpression(callback))) return false;
+  let localized = false;
+  const visit = (child: ts.Node) => {
+    if (ts.isCallExpression(child) && ts.isIdentifier(child.expression) && helpers.has(child.expression.text)) localized = true;
+    ts.forEachChild(child, visit);
+  };
+  visit(callback);
+  return localized;
+}
+
+function expressionUsesUnsafeBilingualValue(
+  expression: ts.Expression,
+  source: ts.SourceFile,
+  helpers: Set<string>,
+  unsafeAliases: Set<string>,
+  skipNestedFunctions = false,
+): boolean {
+  let unsafe = false;
+  const visit = (node: ts.Node) => {
+    if (unsafe) return;
+    if (skipNestedFunctions && node !== expression && ts.isFunctionLike(node)) return;
+    if (ts.isPropertyAccessExpression(node)
+      && BILINGUAL_PROPERTIES.has(node.name.text)
+      && !TRANSACTIONAL_FREE_TEXT.has(node.getText(source))
+      && !isLocalizedMapSource(node, helpers)
+      && !insideLocalizedFieldCall(node, expression, helpers)) {
+      unsafe = true;
+      return;
+    }
+    if (ts.isIdentifier(node)
+      && unsafeAliases.has(node.text)
+      && !(ts.isPropertyAccessExpression(node.parent) && node.parent.name === node)
+      && !insideLocalizedFieldCall(node, expression, helpers)) {
+      unsafe = true;
+      return;
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(expression);
+  return unsafe;
+}
+
+function unsafeBilingualAliases(source: ts.SourceFile, helpers: Set<string>): Set<string> {
+  const declarations: Array<{ name: string; initializer: ts.Expression }> = [];
+  const collect = (node: ts.Node) => {
+    if (ts.isVariableDeclaration(node) && ts.isIdentifier(node.name) && node.initializer) {
+      declarations.push({ name: node.name.text, initializer: node.initializer });
+    }
+    ts.forEachChild(node, collect);
+  };
+  collect(source);
+  const aliases = new Set<string>();
+  let changed = true;
+  while (changed) {
+    changed = false;
+    for (const declaration of declarations) {
+      if (!aliases.has(declaration.name)
+        && expressionUsesUnsafeBilingualValue(declaration.initializer, source, helpers, aliases, true)) {
+        aliases.add(declaration.name);
+        changed = true;
+      }
+    }
+  }
+  return aliases;
+}
+
+function bilingualFieldViolations(path: string, source: ts.SourceFile): string[] {
+  const violations: string[] = [];
+  const helpers = localizedFieldHelpers(source);
+  const aliases = unsafeBilingualAliases(source, helpers);
+  const inspect = (expression: ts.Expression, anchor: ts.Node): void => {
+    if (ts.isConditionalExpression(expression)) {
+      inspect(expression.whenTrue, anchor);
+      inspect(expression.whenFalse, anchor);
+      return;
+    }
+    if (ts.isBinaryExpression(expression) && expression.operatorToken.kind === ts.SyntaxKind.AmpersandAmpersandToken) {
+      inspect(expression.right, anchor);
+      return;
+    }
+    if (ts.isCallExpression(expression)
+      && ts.isPropertyAccessExpression(expression.expression)
+      && expression.expression.name.text === 'map') return;
+    if (ts.isJsxElement(expression) || ts.isJsxFragment(expression) || ts.isJsxSelfClosingElement(expression)) return;
+    if (expressionUsesUnsafeBilingualValue(expression, source, helpers, aliases)) {
+      violations.push(`${path}:${lineOf(source, anchor)}: ${expression.getText(source)}`);
+    }
+  };
+  const visit = (node: ts.Node) => {
+    if (ts.isJsxExpression(node) && node.expression) {
+      const attribute = ts.isJsxAttribute(node.parent) ? node.parent.name.getText(source) : undefined;
+      if (!attribute || VISIBLE_ATTRIBUTES.has(attribute)) inspect(node.expression, node);
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(source);
+  return violations;
 }
 
 function isFormattedNumber(node: ts.Expression, source: ts.SourceFile): boolean {
@@ -207,54 +343,30 @@ describe('frontend localization source contract', () => {
     expect(violations, violations.join('\n')).toEqual([]);
   });
 
-  it('routes nested visible bilingual entity fields through the centralized field helper', () => {
+  it('routes visible bilingual entity fields through the centralized field helper', () => {
     const violations: string[] = [];
-    for (const path of sourceFiles(resolve(ROOT, 'pages'))) {
+    for (const path of sourceFiles(ROOT).filter((candidate) => candidate.endsWith('.tsx'))) {
       const source = ts.createSourceFile(path, readFileSync(path, 'utf8'), ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
-      const inspectExpression = (expression: ts.Expression, anchor: ts.Node) => {
-        const inspectValue = (value: ts.Expression) => {
-          if (ts.isConditionalExpression(value)) {
-            inspectValue(value.whenTrue);
-            inspectValue(value.whenFalse);
-            return;
-          }
-          if (ts.isBinaryExpression(value) && value.operatorToken.kind === ts.SyntaxKind.AmpersandAmpersandToken) {
-            inspectValue(value.right);
-            return;
-          }
-          if (ts.isCallExpression(value) && ts.isPropertyAccessExpression(value.expression) && value.expression.name.text === 'map') {
-            const callback = value.arguments[0];
-            if (callback && (ts.isArrowFunction(callback) || ts.isFunctionExpression(callback))) {
-              if (ts.isBlock(callback.body)) {
-                for (const statement of callback.body.statements) {
-                  if (ts.isReturnStatement(statement) && statement.expression) inspectValue(statement.expression);
-                }
-              } else inspectValue(callback.body);
-            }
-            return;
-          }
-          if (ts.isJsxElement(value) || ts.isJsxFragment(value) || ts.isJsxSelfClosingElement(value)) return;
-          const visit = (node: ts.Node) => {
-            if (node !== value && (ts.isJsxElement(node) || ts.isJsxFragment(node) || ts.isJsxSelfClosingElement(node) || ts.isFunctionLike(node))) return;
-            if (ts.isPropertyAccessExpression(node) && BILINGUAL_PROPERTIES.has(node.name.text) && !insideFieldCall(node, value, source)) {
-              violations.push(`${path.slice(ROOT.length + 1)}:${lineOf(source, anchor)}: ${node.getText(source)}`);
-            }
-            ts.forEachChild(node, visit);
-          };
-          visit(value);
-        };
-        inspectValue(expression);
-      };
-      const visit = (node: ts.Node) => {
-        if (ts.isJsxExpression(node) && node.expression) {
-          const attribute = ts.isJsxAttribute(node.parent) ? node.parent.name.getText(source) : undefined;
-          if (!attribute || VISIBLE_ATTRIBUTES.has(attribute)) inspectExpression(node.expression, node);
-        }
-        ts.forEachChild(node, visit);
-      };
-      visit(source);
+      violations.push(...bilingualFieldViolations(path.slice(ROOT.length + 1), source));
     }
     expect(violations, violations.join('\n')).toEqual([]);
+  });
+
+  it('detects shared-component, attribute, alias, description, array, and fake-helper bypasses', () => {
+    const invalidFixtures = [
+      `function Shared({ room }: any) { return <div title={room.name}>{room.nameTh}</div>; }`,
+      `function Alias({ template }: any) { const title = template.description; return <div>{title}</div>; }`,
+      `function ArrayNames({ plan }: any) { return <span>{plan.roomNames.join(' / ')}</span>; }`,
+      `function Fake({ room, object }: any) { return <div>{object.field(room.name)}</div>; }`,
+      `function Template({ template }: any) { return <div>{\`${'${template.templateName}'}\`}</div>; }`,
+    ];
+    for (const [index, code] of invalidFixtures.entries()) {
+      const source = ts.createSourceFile(`fixture-${index}.tsx`, code, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+      expect(bilingualFieldViolations(`fixture-${index}.tsx`, source), code).not.toEqual([]);
+    }
+    const valid = `function Safe({ room }: any) { const { field } = useLocalizedField(); const title = field(room.name, room.nameTh); return <div title={field(room.name, room.nameTh)}>{title}</div>; }`;
+    const validSource = ts.createSourceFile('valid.tsx', valid, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+    expect(bilingualFieldViolations('valid.tsx', validSource)).toEqual([]);
   });
 
   it('formats visible counts and ordinals before translation interpolation', () => {

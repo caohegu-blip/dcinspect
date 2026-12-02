@@ -186,6 +186,7 @@ export class StatsService {
         }
       } else {
         roomMap.set(key, {
+          roomId: row.roomId,
           roomName: row.roomName ?? '',
           roomNameTh: row.roomNameTh,
           tasks: Number(row.tasks ?? 0),
@@ -208,6 +209,7 @@ export class StatsService {
         }
       } else {
         roomMap.set(key, {
+          roomId: row.roomId,
           roomName: row.roomName ?? '',
           roomNameTh: row.roomNameTh,
           tasks: 0,
