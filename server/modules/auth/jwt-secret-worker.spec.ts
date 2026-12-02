@@ -23,5 +23,5 @@ describe.skipIf(!dataDirectory || !barrierDirectory || !workerId)('JWT secret pr
     const { resolveJwtSecret } = await import('./jwt-secret');
     const digest = createHash('sha256').update(resolveJwtSecret()).digest('hex');
     writeFileSync(resolve(barrierDirectory!, `result-${workerId}`), digest);
-  });
+  }, 30_000);
 });

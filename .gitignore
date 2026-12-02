@@ -71,3 +71,7 @@ pnpm-lock.yaml
 # Agent files
 .agent/
 .npm_cache
+
+# Per-install signing key and default local data directory
+jwt-secret
+/dcinspect/

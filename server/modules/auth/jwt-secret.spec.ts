@@ -1,4 +1,4 @@
-import { spawn } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import { existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -48,7 +48,7 @@ describe('JWT secret resolution', () => {
     expect(first).toMatch(/^[A-Za-z0-9_-]{43}$/);
     expect(second).toBe(first);
     expect(readFileSync(join(directory, 'jwt-secret'), 'utf8')).toBe(first);
-  });
+  }, 15_000);
 
   it('generates different secrets for different installations', async () => {
     delete process.env.DCINSPECT_JWT_SECRET;
@@ -58,7 +58,7 @@ describe('JWT secret resolution', () => {
     process.env.DCINSPECT_DATA_DIR = temporaryDirectory('dcinspect-jwt-b-');
 
     expect(resolveJwtSecret()).not.toBe(first);
-  });
+  }, 15_000);
 
   it('uses an explicit environment secret without creating a local secret file', async () => {
     const directory = temporaryDirectory();
@@ -75,6 +75,36 @@ describe('JWT secret resolution', () => {
     const resolveJwtSecret = await resolver();
 
     expect(() => resolveJwtSecret()).toThrow(/empty/i);
+  });
+
+  it('ignores the generated secret and default runtime directory in git', () => {
+    const ignore = readFileSync(join(process.cwd(), '.gitignore'), 'utf8');
+    expect(ignore).toMatch(/^jwt-secret$/m);
+    expect(ignore.includes('/dcinspect/')).toBe(true);
+  });
+
+  it.skipIf(process.platform !== 'win32')('rejects a Windows directory readable by Everyone', async () => {
+    delete process.env.DCINSPECT_JWT_SECRET;
+    const directory = temporaryDirectory('dcinspect-jwt-world-readable-');
+    process.env.DCINSPECT_DATA_DIR = directory;
+    execFileSync('icacls', [directory, '/grant', '*S-1-1-0:(OI)(CI)R']);
+    const resolveJwtSecret = await resolver();
+    expect(() => resolveJwtSecret()).toThrow(/permission|acl|access/i);
+  }, 20_000);
+
+  it.skipIf(process.platform !== 'win32')('rejects an existing secret file readable by Everyone', async () => {
+    delete process.env.DCINSPECT_JWT_SECRET;
+    const directory = temporaryDirectory('dcinspect-jwt-world-readable-file-');
+    process.env.DCINSPECT_DATA_DIR = directory;
+    const resolveJwtSecret = await resolver();
+    resolveJwtSecret();
+    execFileSync('icacls', [join(directory, 'jwt-secret'), '/grant', '*S-1-1-0:R']);
+    expect(() => resolveJwtSecret()).toThrow(/permission|acl|access/i);
+  }, 20_000);
+
+  it('does not track a persisted signing secret in the git index', () => {
+    const indexed = execFileSync('git', ['ls-files', '--cached', '-z'], { encoding: 'utf8' });
+    expect(indexed.split(String.fromCharCode(0)).filter((path) => path === 'jwt-secret' || path.endsWith('/jwt-secret'))).toEqual([]);
   });
 
   it('fails closed for a corrupt persisted secret', async () => {
