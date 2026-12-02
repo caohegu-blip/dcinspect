@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import Database from 'better-sqlite3';
 import { createLocalDatabase } from '../../database/database';
-import { checkItems, checkPlans, checkTasks, checkTemplates, rooms } from '../../database/schema';
+import { checkItems, checkPlans, checkTasks, checkTemplates, rooms, seedRepairMarkers, users } from '../../database/schema';
 import { AuthService } from './auth.service';
 
 describe('AuthService', () => {
@@ -75,7 +75,7 @@ describe('AuthService', () => {
     expect(first.db.select().from(checkPlans).get({ id: '40000000-0000-4000-8000-000000000001' })).toMatchObject({ nameTh: expect.any(String), executorNameTh: expect.any(String) });
     first.close();
     const sqlite = new Database(path);
-    expect(sqlite.pragma('user_version', { simple: true })).toBe(2);
+    expect(sqlite.pragma('user_version', { simple: true })).toBe(3);
     sqlite.close();
     const reopened = createLocalDatabase(path);
     const reopenedService = new AuthService(reopened.db, new JwtService({ secret: 'test-secret' }));
@@ -86,6 +86,72 @@ describe('AuthService', () => {
     expect(() => reopened.db.insert(checkTasks).values({ ...task, id: randomUUID() }).run()).toThrow();
     reopened.close();
     rmSync(directory, { recursive: true, force: true });
+  });
+
+  it('preserves deliberately cleared Thai seed fields over a database restart', async () => {
+    const directory = mkdtempSync(join(tmpdir(), 'dcinspect-seed-clear-'));
+    const path = join(directory, 'data.sqlite');
+    let reopened: ReturnType<typeof createLocalDatabase> | undefined;
+    try {
+      const first = createLocalDatabase(path);
+      await new AuthService(first.db, new JwtService({ secret: 'test-secret' })).ensureDefaultAccounts();
+      // Simulate upgrading an older bilingual database whose seed marker did not yet exist.
+      first.db.delete(seedRepairMarkers).run();
+      const changedAt = '2026-12-02T00:00:00.000Z';
+      first.db.update(checkItems).set({ standardTh: null, updatedAt: changedAt }).where(eq(checkItems.id, '10000000-0000-4000-8000-000000000001')).run();
+      first.db.update(rooms).set({ addressTh: null, updatedAt: changedAt }).where(eq(rooms.id, '20000000-0000-4000-8000-000000000001')).run();
+      first.db.update(checkTemplates).set({ descriptionTh: null, updatedAt: changedAt }).where(eq(checkTemplates.id, '30000000-0000-4000-8000-000000000001')).run();
+      first.db.update(checkPlans).set({ nameTh: null, updatedAt: changedAt }).where(eq(checkPlans.id, '40000000-0000-4000-8000-000000000001')).run();
+      first.db.update(users).set({ nameTh: null, updatedAt: changedAt }).where(eq(users.id, '00000000-0000-4000-8000-000000000001')).run();
+      first.close();
+
+      reopened = createLocalDatabase(path);
+      await new AuthService(reopened.db, new JwtService({ secret: 'test-secret' })).ensureDefaultAccounts();
+      expect(reopened.db.select().from(checkItems).where(eq(checkItems.id, '10000000-0000-4000-8000-000000000001')).get()?.standardTh).toBeNull();
+      expect(reopened.db.select().from(rooms).where(eq(rooms.id, '20000000-0000-4000-8000-000000000001')).get()?.addressTh).toBeNull();
+      expect(reopened.db.select().from(checkTemplates).where(eq(checkTemplates.id, '30000000-0000-4000-8000-000000000001')).get()?.descriptionTh).toBeNull();
+      expect(reopened.db.select().from(checkPlans).where(eq(checkPlans.id, '40000000-0000-4000-8000-000000000001')).get()?.nameTh).toBeNull();
+      expect(reopened.db.select().from(users).where(eq(users.id, '00000000-0000-4000-8000-000000000001')).get()?.nameTh).toBeNull();
+    } finally {
+      reopened?.close();
+      rmSync(directory, { recursive: true, force: true });
+    }
+  });
+
+  it('seeds Thai instructions with each item’s actual inspection criteria and method', async () => {
+    const database = createLocalDatabase(':memory:');
+    try {
+      await new AuthService(database.db, new JwtService({ secret: 'test-secret' })).ensureDefaultAccounts();
+      const items = database.db.select().from(checkItems).all();
+      expect(items).toHaveLength(20);
+      expect(items.every((item) => item.standardTh && item.methodTh)).toBe(true);
+      expect(new Set(items.map((item) => item.standardTh)).size).toBeGreaterThan(10);
+      expect(new Set(items.map((item) => item.methodTh)).size).toBeGreaterThan(3);
+      const temperature = items.find((item) => item.code === 'ENV-01');
+      expect(temperature?.standardTh).toMatch(/18.*27.*40.*60/);
+      expect(temperature?.methodTh).toMatch(/แสดง|เครื่อง|มาตร/);
+    } finally {
+      database.close();
+    }
+  });
+
+  it('upgrades old generic Thai seed instructions without touching user-maintained translations', async () => {
+    const database = createLocalDatabase(':memory:');
+    try {
+      const service = new AuthService(database.db, new JwtService({ secret: 'test-secret' }));
+      await service.ensureDefaultAccounts();
+      database.db.delete(seedRepairMarkers).run();
+      database.db.update(checkItems).set({ standardTh: 'ตรวจสอบตามมาตรฐานที่กำหนด', methodTh: 'ตรวจสอบหน้างาน' }).where(eq(checkItems.id, '10000000-0000-4000-8000-000000000001')).run();
+      database.db.update(checkItems).set({ standardTh: 'มาตรฐานที่กำหนดเอง' }).where(eq(checkItems.id, '10000000-0000-4000-8000-000000000002')).run();
+      await service.ensureDefaultAccounts();
+      const temperature = database.db.select().from(checkItems).where(eq(checkItems.id, '10000000-0000-4000-8000-000000000001')).get();
+      const airCon = database.db.select().from(checkItems).where(eq(checkItems.id, '10000000-0000-4000-8000-000000000002')).get();
+      expect(temperature?.standardTh).toMatch(/18.*27.*40.*60/);
+      expect(temperature?.methodTh).not.toBe('ตรวจสอบหน้างาน');
+      expect(airCon?.standardTh).toBe('มาตรฐานที่กำหนดเอง');
+    } finally {
+      database.close();
+    }
   });
 
   it('creates the default administrator on an empty local database', async () => {

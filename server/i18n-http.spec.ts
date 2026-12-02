@@ -9,7 +9,7 @@ import request, { type Test } from 'supertest';
 import { AppModule } from './app.module';
 import { validationExceptionFactory } from './common/validation';
 import { LOCAL_DATABASE, type LocalDatabase } from './database/database';
-import { checkTasks, exceptionOrders } from './database/schema';
+import { checkItems, checkTasks, exceptionOrders } from './database/schema';
 import type { TaskCheckItem } from '@shared/api.interface';
 
 const SEED_ROOM_ID = '20000000-0000-4000-8000-000000000001';
@@ -172,13 +172,58 @@ describe('bilingual HTTP errors', () => {
     expect(JSON.stringify(unknown.body)).not.toContain('secret-token');
   });
 
+  it('accepts a task snapshot created from a long valid Thai category', async () => {
+    const itemId = randomUUID();
+    const categoryTh = 'หมวดหมู่'.repeat(8);
+    const created = await withAuth(request(app.getHttpServer()).post('/api/items'))
+      .set('Accept-Language', 'th')
+      .send({ code: `LONG-${itemId}`, name: '长分类项目', nameTh: 'รายการทดสอบ', category: '环境', categoryTh, resultType: 'normal_abnormal', required: true, photoMode: 'none', photoCount: 1, exceptionLevel: 'normal', sort: 1 });
+    expect(created.status).toBe(201);
+    const snapshot = taskItem({ itemId: created.body.id, categoryTh, result: 'normal' });
+    expect(db.select().from(checkItems).all().some((item) => item.id === created.body.id)).toBe(true);
+    const taskId = insertTask(snapshot);
+    const response = await withAuth(request(app.getHttpServer()).post(`/api/tasks/${taskId}/submit`), inspectorToken)
+      .set('Accept-Language', 'th')
+      .send({ items: [snapshot] });
+    expect(response.status).toBe(201);
+    expect(response.body.status).toBe('completed');
+    expect(response.body.items[0].categoryTh).toBe(categoryTh);
+  });
+
+  it.each([
+    { entity: 'templates', id: SEED_TEMPLATE_ID, field: 'itemIds' },
+    { entity: 'plans', id: SEED_PLAN_ID, field: 'roomIds' },
+  ])('rejects malformed $entity update ID arrays in Thai', async ({ entity, id, field }) => {
+    const response = await withAuth(request(app.getHttpServer()).patch(`/api/${entity}/${id}`))
+      .set('Accept-Language', 'th')
+      .send({ [field]: ['bad-id'] });
+    expect(response.status).toBe(400);
+    expect(response.body.error.message).toMatch(/[ก-๙]/u);
+  });
+
+  it.each([
+    { field: 'code', value: 'X'.repeat(51) },
+    { field: 'name', value: 'X'.repeat(101) },
+    { field: 'nameTh', value: 'ก'.repeat(101) },
+    { field: 'category', value: 'X'.repeat(33) },
+    { field: 'categoryTh', value: 'ก'.repeat(101) },
+    { field: 'standardTh', value: 'ก'.repeat(256) },
+    { field: 'methodTh', value: 'ก'.repeat(65) },
+  ])('enforces create-equivalent item field length on PATCH $field', async ({ field, value }) => {
+    const response = await withAuth(request(app.getHttpServer()).patch('/api/items/10000000-0000-4000-8000-000000000001'))
+      .set('Accept-Language', 'th')
+      .send({ [field]: value });
+    expect(response.status).toBe(400);
+    expect(response.body.error.message).toMatch(/[ก-๙]/u);
+  });
+
   const dynamicCases = [
     { key: 'resultRequired', language: 'zh', patch: { photoMode: 'required', result: '', photos: [] }, expected: `点检项「${SPECIAL_ITEM_NAME}」必须填写检查结果` },
-    { key: 'resultRequired', language: 'th-TH', patch: { photoMode: 'required', result: '', photos: [] }, expected: `รายการตรวจสอบ「${SPECIAL_ITEM_NAME}」ต้องระบุผลการตรวจสอบ` },
+    { key: 'resultRequired', language: 'th-TH', patch: { photoMode: 'required', result: '', photos: [] }, expected: 'รายการตรวจสอบ「รายการพิเศษ」ต้องระบุผลการตรวจสอบ' },
     { key: 'photoRequired', language: 'zh', patch: { photoMode: 'required', result: 'normal', photos: [] }, expected: `点检项「${SPECIAL_ITEM_NAME}」必须上传照片` },
-    { key: 'photoRequired', language: 'th-TH', patch: { photoMode: 'required', result: 'normal', photos: [] }, expected: `รายการตรวจสอบ「${SPECIAL_ITEM_NAME}」ต้องอัปโหลดรูปภาพ` },
+    { key: 'photoRequired', language: 'th-TH', patch: { photoMode: 'required', result: 'normal', photos: [] }, expected: 'รายการตรวจสอบ「รายการพิเศษ」ต้องอัปโหลดรูปภาพ' },
     { key: 'abnormalDescriptionRequired', language: 'zh', patch: { photoMode: 'none', result: 'abnormal', description: '' }, expected: `点检项「${SPECIAL_ITEM_NAME}」结果为异常，必须填写异常描述` },
-    { key: 'abnormalDescriptionRequired', language: 'th-TH', patch: { photoMode: 'none', result: 'abnormal', description: '' }, expected: `รายการตรวจสอบ「${SPECIAL_ITEM_NAME}」มีผลผิดปกติ ต้องระบุรายละเอียดความผิดปกติ` },
+    { key: 'abnormalDescriptionRequired', language: 'th-TH', patch: { photoMode: 'none', result: 'abnormal', description: '' }, expected: 'รายการตรวจสอบ「รายการพิเศษ」มีผลผิดปกติ ต้องระบุรายละเอียดความผิดปกติ' },
   ] as const;
 
   it.each(dynamicCases)('interpolates $key over real HTTP in $language', async ({ language, patch, expected }) => {

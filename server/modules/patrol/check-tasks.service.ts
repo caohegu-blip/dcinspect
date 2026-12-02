@@ -33,6 +33,8 @@ import {
   randomSuffix,
   bangkokNow,
 } from './patrol-time';
+import type { SupportedLocale } from '@shared/locale';
+import { localizedField } from '@shared/localized-field';
 import type { Dayjs } from 'dayjs';
 
 type TaskRow = typeof checkTasks.$inferSelect;
@@ -322,6 +324,7 @@ export class CheckTasksService {
     userName: string,
     userNameTh: string | null | undefined,
     dto: SubmitTaskRequest,
+    language: SupportedLocale = 'zh',
   ): Promise<CheckTask> {
     const rows: TaskRow[] = await this.db
       .select()
@@ -351,7 +354,7 @@ export class CheckTasksService {
         remark: submitted.remark,
       };
     });
-    this.validateSubmission(mergedItems);
+    this.validateSubmission(mergedItems, language);
 
     const now = bangkokNow();
     const abnormalItems = mergedItems.filter(
@@ -401,18 +404,19 @@ export class CheckTasksService {
     return this.getById(id);
   }
 
-  private validateSubmission(items: TaskCheckItem[]): void {
+  private validateSubmission(items: TaskCheckItem[], language: SupportedLocale): void {
     for (const item of items) {
+      const name = localizedField(item.name, item.nameTh, language);
       if (item.photoMode === 'required') {
         if (!item.result) {
-          throw new LocalizedHttpException('errors.resultRequired', { name: item.name }, HttpStatus.BAD_REQUEST);
+          throw new LocalizedHttpException('errors.resultRequired', { name }, HttpStatus.BAD_REQUEST);
         }
         if (!Array.isArray(item.photos) || item.photos.length === 0) {
-          throw new LocalizedHttpException('errors.photoRequired', { name: item.name }, HttpStatus.BAD_REQUEST);
+          throw new LocalizedHttpException('errors.photoRequired', { name }, HttpStatus.BAD_REQUEST);
         }
       }
       if (item.result === 'abnormal' && !item.description) {
-        throw new LocalizedHttpException('errors.abnormalDescriptionRequired', { name: item.name }, HttpStatus.BAD_REQUEST);
+        throw new LocalizedHttpException('errors.abnormalDescriptionRequired', { name }, HttpStatus.BAD_REQUEST);
       }
     }
   }

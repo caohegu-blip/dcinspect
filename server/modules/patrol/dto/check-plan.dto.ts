@@ -17,7 +17,7 @@ export class SavePlanDto implements CreatePlanRequest {
 export class UpdatePlanDto implements UpdatePlanRequest {
   @IsOptional() @IsString() name?: string;
   @IsOptional() @IsString() nameTh?: string | null;
-  @IsOptional() @IsArray() roomIds?: string[];
+  @IsOptional() @IsArray() @IsUUID(undefined, { each: true }) roomIds?: string[];
   @IsOptional() @IsUUID() templateId?: string;
   @IsOptional() @IsString() cronExpression?: string;
   @IsOptional() @IsString() executorId?: string;

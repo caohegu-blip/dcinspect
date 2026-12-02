@@ -8,8 +8,9 @@ export const LOCAL_DATABASE = Symbol('LOCAL_DATABASE');
 export type LocalDatabase = BetterSQLite3Database<typeof schema>;
 export interface LocalDatabaseHandle { db: LocalDatabase; close(): void }
 
-const CURRENT_SCHEMA_VERSION = 2;
+const CURRENT_SCHEMA_VERSION = 3;
 const CREATE_SCHEMA_SQL = `
+CREATE TABLE IF NOT EXISTS seed_repair_markers (id TEXT PRIMARY KEY);
 CREATE TABLE IF NOT EXISTS users (id TEXT PRIMARY KEY, username TEXT NOT NULL UNIQUE, password_hash TEXT NOT NULL, name TEXT NOT NULL, name_th TEXT, employee_id TEXT NOT NULL UNIQUE, role TEXT NOT NULL, enabled INTEGER NOT NULL DEFAULT 1, _created_at TEXT NOT NULL, _updated_at TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS rooms (id TEXT PRIMARY KEY, code TEXT NOT NULL, name TEXT NOT NULL, name_th TEXT, address TEXT, address_th TEXT, lat TEXT, lng TEXT, owner_id TEXT, owner_name TEXT, owner_name_th TEXT, enabled INTEGER NOT NULL DEFAULT 1, _created_at TEXT NOT NULL, _created_by TEXT, _updated_at TEXT NOT NULL, _updated_by TEXT);
 CREATE TABLE IF NOT EXISTS check_items (id TEXT PRIMARY KEY, code TEXT NOT NULL, name TEXT NOT NULL, name_th TEXT, category TEXT NOT NULL, category_th TEXT, standard TEXT, standard_th TEXT, method TEXT, method_th TEXT, result_type TEXT NOT NULL DEFAULT 'normal_abnormal', unit TEXT, min_value TEXT, max_value TEXT, required INTEGER NOT NULL DEFAULT 1, photo_mode TEXT NOT NULL DEFAULT 'none', photo_count INTEGER NOT NULL DEFAULT 1, exception_level TEXT NOT NULL DEFAULT 'normal', sort INTEGER NOT NULL DEFAULT 0, enabled INTEGER NOT NULL DEFAULT 1, _created_at TEXT NOT NULL, _created_by TEXT, _updated_at TEXT NOT NULL, _updated_by TEXT);

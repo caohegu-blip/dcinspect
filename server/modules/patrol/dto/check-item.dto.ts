@@ -24,15 +24,15 @@ export class SaveCheckItemDto implements CreateCheckItemRequest {
 }
 
 export class UpdateCheckItemDto implements UpdateCheckItemRequest {
-  @IsOptional() @IsString() code?: string;
-  @IsOptional() @IsString() name?: string;
-  @IsOptional() @IsString() nameTh?: string | null;
-  @IsOptional() @IsString() category?: string;
-  @IsOptional() @IsString() categoryTh?: string | null;
-  @IsOptional() @IsString() standard?: string | null;
-  @IsOptional() @IsString() standardTh?: string | null;
-  @IsOptional() @IsString() method?: string | null;
-  @IsOptional() @IsString() methodTh?: string | null;
+  @IsOptional() @IsString() @MaxLength(50) code?: string;
+  @IsOptional() @IsString() @MaxLength(100) name?: string;
+  @IsOptional() @IsString() @MaxLength(100) nameTh?: string | null;
+  @IsOptional() @IsString() @MaxLength(32) category?: string;
+  @IsOptional() @IsString() @MaxLength(100) categoryTh?: string | null;
+  @IsOptional() @IsString() @MaxLength(255) standard?: string | null;
+  @IsOptional() @IsString() @MaxLength(255) standardTh?: string | null;
+  @IsOptional() @IsString() @MaxLength(64) method?: string | null;
+  @IsOptional() @IsString() @MaxLength(64) methodTh?: string | null;
   @IsOptional() @IsString() @IsIn(['normal_abnormal', 'value']) resultType?: 'normal_abnormal' | 'value';
   @IsOptional() @IsString() unit?: string | null;
   @IsOptional() @IsString() minValue?: string | null;

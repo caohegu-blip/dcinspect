@@ -7,6 +7,10 @@ const createdAt = () => text('_created_at').notNull().$defaultFn(() => new Date(
 const updatedAt = () => text('_updated_at').notNull().$defaultFn(() => new Date().toISOString());
 const jsonArray = <T>(name: string) => text(name, { mode: 'json' }).$type<T[]>().notNull().default([]);
 
+export const seedRepairMarkers = sqliteTable('seed_repair_markers', {
+  id: text('id').primaryKey(),
+});
+
 export const users = sqliteTable('users', {
   id: id(),
   username: text('username').notNull().unique(),

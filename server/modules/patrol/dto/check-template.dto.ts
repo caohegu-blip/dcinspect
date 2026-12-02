@@ -15,6 +15,6 @@ export class UpdateTemplateDto implements UpdateTemplateRequest {
   @IsOptional() @IsString() nameTh?: string | null;
   @IsOptional() @IsString() description?: string | null;
   @IsOptional() @IsString() descriptionTh?: string | null;
-  @IsOptional() @IsArray() itemIds?: string[];
+  @IsOptional() @IsArray() @IsUUID('all', { each: true }) itemIds?: string[];
   @IsOptional() @IsBoolean() enabled?: boolean;
 }

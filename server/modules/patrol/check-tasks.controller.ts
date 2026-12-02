@@ -9,6 +9,7 @@ import {
 } from '@nestjs/common';
 import { CanRole, NeedLogin } from '../auth/auth.decorators';
 import type { Request } from 'express';
+import { resolveRequestLocale } from '../../common/i18n';
 import { CheckTasksService } from './check-tasks.service';
 import { SubmitTaskDto } from './dto/check-tasks.dto';
 import type {
@@ -72,6 +73,7 @@ export class CheckTasksController {
       userName || userId,
       userNameTh,
       dto,
+      resolveRequestLocale(req),
     );
   }
 }

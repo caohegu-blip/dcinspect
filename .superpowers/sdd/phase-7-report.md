@@ -8,11 +8,11 @@
 
 ## 全量自动化与构建
 
-在最终工作树上重新执行：
+在最终工作树上重新执行（含全分支审查后的修复与回归测试）：
 
 ```text
 npm test
-24 test files / 150 tests passed
+24 test files / 163 tests passed
 
 npm run type:check
 server passed / client passed
@@ -97,6 +97,19 @@ Postman CLI 额外验证 admin 登录：201、JWT 字符串断言 1/1 通过。W
 - zh/th backend error、DTO validation、framework 404/400 和未知 500 脱敏；
 - Bangkok 日期、相对截止时间、数字、Thai 星期和照片水印；
 - Thai 为空回退中文；用户输入的备注、异常描述、整改和验收文字不翻译。
+
+## 最终分支审查修复
+
+独立全分支审查指出五项 Important 和一项 Minor；均通过失败回归测试复现后修复：
+
+1. 任务提交 DTO 的泰语分类长度由 32 调整为与主数据创建一致的 100，真实 HTTP 测试覆盖合法长分类提交。
+2. 种子修复新增 SQLite 版本 3 和一次性标记；只补未维护的遗留空值，重启不覆盖显式清空的 Thai 字段。测试包括旧版库已编辑/未编辑记录及重启。
+3. 20 条点检项目的 Thai 标准、方法改为各自对应的实际阈值与操作；旧通用占位语在首次升级时更新，用户自定义非空翻译不覆盖。
+4. 模板 itemIds 和计划 roomIds 更新 DTO 恢复逐项 UUID 校验，真实 Thai HTTP 400 回归覆盖。
+5. Thai 任务提交错误以快照 `nameTh` 插值，空值回退中文；三个业务错误均有真实 HTTP 验证。
+6. 点检项目更新 DTO 恢复与创建一致的字段长度约束，七组超长 PATCH 真实 HTTP 回归覆盖。
+
+修复后 24 文件 / 163 测试通过，服务端和客户端 typecheck、ESLint、Stylelint、生产构建均通过；最终构建的真实 HTTP 冒烟仍为 23/23。已在原有 SQLite 数据上验证 v3、修复标记和温湿度泰语 18–27℃ / 40–60% 标准。
 
 ## 剩余非阻塞项
 
