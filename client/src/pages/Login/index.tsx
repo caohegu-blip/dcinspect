@@ -1,20 +1,22 @@
 import { FormEvent, useEffect, useState } from 'react';
 import { Activity, ArrowRight, CheckCircle2, ShieldCheck, Wifi } from 'lucide-react';
-import { useNavigate } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { axiosForBackend, errorMessage } from '@client/src/api/http';
 import { useTranslation } from 'react-i18next';
 import { LanguageSwitcher } from '@client/src/components/LanguageSwitcher';
-import { replaceSession, useAuth } from '@client/src/app/auth';
+import { replaceSession, safeTaskReturnPath, useAuth } from '@client/src/app/auth';
 
 export default function LoginPage() {
   const navigate = useNavigate();
+  const { state } = useLocation();
+  const returnTo = safeTaskReturnPath((state as { returnTo?: unknown } | null)?.returnTo);
   const { t } = useTranslation('ui');
   const { user, loading: authLoading } = useAuth();
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<unknown>(null);
-  useEffect(() => { if (!authLoading && user) navigate(user.mustChangePassword ? '/account/password' : '/tasks', { replace: true }); }, [authLoading, user, navigate]);
+  useEffect(() => { if (!authLoading && user) navigate(user.mustChangePassword ? '/account/password' : returnTo, { replace: true, state: { returnTo } }); }, [authLoading, user, navigate, returnTo]);
 
   async function submit(event: FormEvent) {
     event.preventDefault();
@@ -23,7 +25,7 @@ export default function LoginPage() {
     try {
       const { data } = await axiosForBackend.post('/api/auth/login', { username, password });
       replaceSession(data);
-      navigate(data.user.mustChangePassword ? '/account/password' : '/tasks', { replace: true });
+      navigate(data.user.mustChangePassword ? '/account/password' : returnTo, { replace: true, state: { returnTo } });
     } catch (loginError) { setError(loginError); }
     finally { setLoading(false); }
   }

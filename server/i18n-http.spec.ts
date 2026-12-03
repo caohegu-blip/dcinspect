@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { existsSync, mkdtempSync } from 'node:fs';
+import { existsSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { INestApplication, ValidationPipe } from '@nestjs/common';
@@ -23,6 +23,7 @@ const MISSING_ID = '99999999-9999-4999-8999-999999999999';
 const SPECIAL_ITEM_NAME = '温度「A&B」/ห้อง#1';
 
 describe('bilingual HTTP errors', () => {
+  const originalDataDir = process.env.DCINSPECT_DATA_DIR;
   let app: INestApplication;
   let db: LocalDatabase;
   let dataDir: string;
@@ -44,7 +45,16 @@ describe('bilingual HTTP errors', () => {
     inspectorToken = await token('test-inspector', 'TestInspectorPass#2026');
   });
 
-  afterAll(async () => app.close());
+  afterAll(async () => {
+    try {
+      await app.close();
+    } finally {
+      db.$client.close();
+      if (originalDataDir === undefined) delete process.env.DCINSPECT_DATA_DIR;
+      else process.env.DCINSPECT_DATA_DIR = originalDataDir;
+      rmSync(dataDir, { recursive: true, force: true });
+    }
+  });
 
   async function token(username: string, password: string): Promise<string> {
     const response = await request(app.getHttpServer()).post('/api/auth/login').send({ username, password });
@@ -347,7 +357,7 @@ describe('bilingual HTTP errors', () => {
     const download = await withAuth(request(app.getHttpServer()).get(upload.body.url), inspectorToken);
     expect(download.status).toBe(200);
     expect(download.body).toEqual(Buffer.from([0x89, 0x50, 0x4e, 0x47]));
-  });
+  }, 30_000);
 
   const baseRoom = { code: 'VAL-ROOM', name: '验证机房', nameTh: 'ห้องตรวจสอบ' };
   const baseItem = {

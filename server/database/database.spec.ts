@@ -142,7 +142,8 @@ describe('local SQLite database', () => {
     migrated.close();
     const sqlite = new Database(path);
     try {
-      expect(sqlite.pragma('user_version', { simple: true })).toBe(4);
+      expect(sqlite.pragma('user_version', { simple: true })).toBe(7);
+      expect(sqlite.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='admin_alerts'").get()).toEqual({ name: 'admin_alerts' });
       const userColumns = sqlite.prepare('PRAGMA table_info(users)').all() as Array<{ name: string; dflt_value: string | null }>;
       expect(userColumns).toEqual(expect.arrayContaining([
         expect.objectContaining({ name: 'must_change_password', dflt_value: '0' }),
@@ -163,6 +164,8 @@ describe('local SQLite database', () => {
       expect(sqlite.prepare("SELECT * FROM exception_orders WHERE id = 'closed-exception'").get()).toEqual(exceptionBefore);
       const assignmentColumns = (sqlite.prepare('PRAGMA table_info(assignment_events)').all() as Array<{ name: string }>).map((column) => column.name);
       expect(assignmentColumns).toEqual(expect.arrayContaining(['id', 'entity_type', 'entity_id', 'from_user_id', 'to_user_id', 'actor_user_id', '_created_at']));
+      const reminderColumns = (sqlite.prepare('PRAGMA table_info(task_reminders)').all() as Array<{ name: string }>).map((column) => column.name);
+      expect(reminderColumns).toEqual(expect.arrayContaining(['task_id', 'feishu_user_id', 'status', 'attempts', 'next_attempt_at', 'lease_until']));
     } finally {
       sqlite.close();
     }

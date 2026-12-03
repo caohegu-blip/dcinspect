@@ -22,5 +22,3 @@ export function compactTimestamp(now: dayjs.Dayjs): string {
 export function randomSuffix(): string {
   return randomUUID().slice(0, 4);
 }
-
-

@@ -3,6 +3,7 @@ import {
   Inject,
   Injectable,
   Logger,
+  Optional,
 } from '@nestjs/common';
 import { and, asc, count, desc, eq, gte, inArray, lt, notInArray } from 'drizzle-orm';
 import { LocalizedHttpException } from '@server/common/interfaces/localized-exception';
@@ -12,6 +13,7 @@ import {
   type LocalDatabase,
 } from '@server/database/database';
 import {
+  adminAlerts,
   assignmentEvents,
   checkItems,
   checkPlans,
@@ -19,6 +21,7 @@ import {
   checkTemplates,
   exceptionOrders,
   rooms,
+  taskReminders,
   users,
 } from '@server/database/schema';
 import type {
@@ -40,6 +43,7 @@ import { localizedField } from '@shared/localized-field';
 import type { Dayjs } from 'dayjs';
 import type { LocalUser } from '../auth/auth.service';
 import { LEGACY_SHARED_ACCOUNT_IDS } from '../auth/bootstrap-admin';
+import { FeishuTaskReminderService } from './task-reminders.service';
 
 type TaskActor = Pick<LocalUser, 'id' | 'name' | 'nameTh' | 'role'>;
 type TaskRow = typeof checkTasks.$inferSelect;
@@ -58,6 +62,7 @@ export class CheckTasksService {
 
   constructor(
     @Inject(LOCAL_DATABASE) private readonly db: LocalDatabase,
+    @Optional() private readonly reminders?: FeishuTaskReminderService,
   ) {}
 
   private toTask(row: TaskRow): CheckTask {
@@ -278,7 +283,7 @@ export class CheckTasksService {
         return [];
       }
       const activeAssignee = tx
-        .select({ id: users.id })
+        .select({ id: users.id, employeeId: users.employeeId })
         .from(users)
         .where(and(
           eq(users.id, currentPlan.executorId),
@@ -293,7 +298,7 @@ export class CheckTasksService {
           .run();
         return [];
       }
-      return tx
+      const created = tx
         .insert(checkTasks)
         .values(insertValues)
         .onConflictDoNothing({
@@ -301,7 +306,16 @@ export class CheckTasksService {
         })
         .returning({ id: checkTasks.id })
         .all();
+      if (this.reminders?.enabled && created.length > 0) {
+        tx.insert(taskReminders).values(created.map((task) => ({
+          taskId: task.id,
+          feishuUserId: activeAssignee.employeeId,
+          nextAttemptAt: new Date().toISOString(),
+        }))).run();
+      }
+      return created;
     });
+    if (inserted.length > 0) this.reminders?.wake();
     this.logger.log(
       `计划 ${plan.name} 周期 ${stamp} 生成任务 ${inserted.length} 个`,
     );
@@ -377,11 +391,21 @@ export class CheckTasksService {
   }
 
   async markOverdueTasks(): Promise<number> {
-    const updated = await this.db
-      .update(checkTasks)
-      .set({ status: 'overdue', updatedAt: new Date().toISOString() })
-      .where(and(eq(checkTasks.status, 'pending'), lt(checkTasks.deadline, new Date().toISOString())))
-      .returning({ id: checkTasks.id });
+    const updated = this.db.transaction((tx) => {
+      const now = new Date().toISOString();
+      const changed = tx.update(checkTasks).set({ status: 'overdue', updatedAt: now })
+        .where(and(eq(checkTasks.status, 'pending'), lt(checkTasks.deadline, now)))
+        .returning({ id: checkTasks.id }).all();
+      if (this.reminders?.enabled && changed.length) {
+        const recipients = tx.select({ employeeId: users.employeeId, name: users.name }).from(users)
+          .where(and(eq(users.role, 'admin'), eq(users.enabled, true), notInArray(users.id, LEGACY_SHARED_ACCOUNT_IDS))).all();
+        tx.insert(adminAlerts).values(changed.map(({ id }) => ({
+          eventType: 'overdue' as const, taskId: id, recipients, nextAttemptAt: now,
+        }))).onConflictDoNothing().run();
+      }
+      return changed;
+    });
+    if (updated.length) this.reminders?.wake();
     return updated.length;
   }
 
@@ -507,8 +531,9 @@ export class CheckTasksService {
         }
         throw new LocalizedHttpException('errors.forbidden', {}, HttpStatus.FORBIDDEN);
       }
+      const alertItems: Array<{ id: string; name: string; level: string; description: string }> = [];
       for (const item of abnormalItems) {
-        tx.insert(exceptionOrders).values({
+        const inserted = tx.insert(exceptionOrders).values({
           orderNo: `EX${compactTimestamp(now)}${randomSuffix()}`,
           taskId: task.id,
           taskNo: task.taskNo,
@@ -523,9 +548,17 @@ export class CheckTasksService {
           reporterName: actor.name,
           reporterNameTh: actor.nameTh,
           status: 'open',
-        }).run();
+        }).returning({ id: exceptionOrders.id }).get();
+        alertItems.push({ id: inserted.id, name: item.name.slice(0, 100), level: (item.exceptionLevel || 'normal').slice(0, 20), description: item.description.slice(0, 200) });
+      }
+      if (alertItems.length && this.reminders?.enabled) {
+        const recipients = tx.select({ employeeId: users.employeeId, name: users.name }).from(users)
+          .where(and(eq(users.role, 'admin'), eq(users.enabled, true), notInArray(users.id, LEGACY_SHARED_ACCOUNT_IDS))).all();
+        tx.insert(adminAlerts).values({ eventType: 'abnormal', taskId: id, recipients, items: alertItems,
+          nextAttemptAt: new Date().toISOString() }).onConflictDoNothing().run();
       }
     });
+    if (abnormalItems.length) this.reminders?.wake();
     return this.getById(id, actor);
   }
 

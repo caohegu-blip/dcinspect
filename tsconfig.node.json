@@ -9,13 +9,13 @@
     "target": "ES2022",
     "sourceMap": true,
     "outDir": "./dist",
-    "baseUrl": "./",
     "incremental": true,
+    "composite": true,
     "skipLibCheck": true,
     "strict": true,
     "paths": {
-      "@server/*": ["server/*"],
-      "@shared/*": ["shared/*"]
+      "@server/*": ["./server/*"],
+      "@shared/*": ["./shared/*"]
     }
   },
   "watchOptions": {

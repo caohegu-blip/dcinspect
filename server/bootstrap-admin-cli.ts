@@ -1,5 +1,6 @@
 import { createInterface } from 'node:readline/promises';
-import { createLocalDatabase, defaultDatabasePath } from './database/database';
+import { createLocalDatabase, defaultDataDirectory, defaultDatabasePath } from './database/database';
+import { ensurePrivateDataDirectory } from './database/private-directory';
 import { runBootstrapAdminCli, type BootstrapPrompt } from './modules/auth/bootstrap-admin';
 
 function readVisible(message: string): Promise<string> {
@@ -95,6 +96,7 @@ async function main(): Promise<void> {
     throw new Error('An interactive terminal is required; piped secrets are not accepted.');
   }
 
+  ensurePrivateDataDirectory(defaultDataDirectory());
   const database = createLocalDatabase(defaultDatabasePath());
   const prompt: BootstrapPrompt = (message, options) => options?.secret
     ? readSecretFromTerminal(message)

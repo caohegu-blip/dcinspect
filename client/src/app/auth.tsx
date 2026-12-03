@@ -28,6 +28,10 @@ export function sessionDestination(user: LocalProfile | null, pathname: string):
   return user.mustChangePassword && pathname !== '/account/password' ? '/account/password' : null;
 }
 
+export function safeTaskReturnPath(value: unknown): string {
+  return typeof value === 'string' && /^\/tasks\/[a-zA-Z0-9_-]+\/execute$/.test(value) ? value : '/tasks';
+}
+
 export const useAuth = () => useContext(AuthContext);
 export function CanRole({ roles, children, fallback = null }: { roles: string[]; children: ReactNode; fallback?: ReactNode }) {
   const { user } = useAuth();

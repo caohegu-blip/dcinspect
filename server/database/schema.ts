@@ -96,6 +96,43 @@ export const checkTasks = sqliteTable('check_tasks', {
   index('idx_check_tasks_executor_date').on(table.executorId, table.plannedDate),
 ]);
 
+export const reminderSettings = sqliteTable('reminder_settings', {
+  id: text('id').primaryKey(),
+  enabled: integer('enabled', { mode: 'boolean' }).notNull().default(false),
+  webhook: text('webhook'),
+  publicUrl: text('public_url'),
+  updatedAt: updatedAt(),
+});
+
+export const taskReminders = sqliteTable('task_reminders', {
+  taskId: text('task_id').primaryKey(),
+  feishuUserId: text('feishu_user_id').notNull(),
+  status: text('status', { enum: ['pending', 'sending', 'sent', 'failed', 'skipped'] }).notNull().default('pending'),
+  attempts: integer('attempts').notNull().default(0),
+  nextAttemptAt: text('next_attempt_at').notNull(),
+  leaseUntil: text('lease_until'),
+  lastError: text('last_error'),
+  createdAt: createdAt(),
+  sentAt: text('sent_at'),
+}, (table) => [index('idx_task_reminders_due').on(table.status, table.nextAttemptAt)]);
+
+export type AdminAlertItem = { id: string; name: string; level: string; description: string };
+export type AdminAlertRecipient = { employeeId: string; name: string };
+export const adminAlerts = sqliteTable('admin_alerts', {
+  id: id(),
+  eventType: text('event_type', { enum: ['abnormal', 'overdue'] }).notNull(),
+  taskId: text('task_id').notNull(),
+  recipients: jsonArray<AdminAlertRecipient>('recipients'),
+  items: jsonArray<AdminAlertItem>('items'),
+  status: text('status', { enum: ['pending', 'sending', 'sent', 'failed', 'skipped'] }).notNull().default('pending'),
+  attempts: integer('attempts').notNull().default(0),
+  nextAttemptAt: text('next_attempt_at').notNull(),
+  leaseUntil: text('lease_until'),
+  lastError: text('last_error'),
+  createdAt: createdAt(),
+  sentAt: text('sent_at'),
+}, (table) => [uniqueIndex('uq_admin_alerts_event_task').on(table.eventType, table.taskId), index('idx_admin_alerts_due').on(table.status, table.nextAttemptAt)]);
+
 export const checkPlans = sqliteTable('check_plans', {
   id: id(),
   name: text('name').notNull(),

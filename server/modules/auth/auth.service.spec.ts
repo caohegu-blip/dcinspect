@@ -76,7 +76,7 @@ describe('AuthService', () => {
     expect(first.db.select().from(checkPlans).get({ id: '40000000-0000-4000-8000-000000000001' })).toMatchObject({ nameTh: expect.any(String), executorNameTh: expect.any(String) });
     first.close();
     const sqlite = new Database(path);
-    expect(sqlite.pragma('user_version', { simple: true })).toBe(4);
+    expect(sqlite.pragma('user_version', { simple: true })).toBe(7);
     sqlite.close();
     const reopened = createLocalDatabase(path);
     const reopenedService = new AuthService(reopened.db, new JwtService({ secret: 'test-secret' }));

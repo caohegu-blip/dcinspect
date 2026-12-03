@@ -18,6 +18,7 @@
     "build:client": "vite build --config vite.config.ts",
     "start": "node dist/server/main.js",
     "bootstrap:admin": "node scripts/bootstrap-admin.mjs",
+    "migrate:localdata": "npm run build:server && node dist/server/migrate-localdata-cli.js",
     "eslint": "eslint . --quiet",
     "stylelint": "stylelint client/src/**/*.css --quiet",
     "type:check": "concurrently -n \"server,client\" -c \"blue,green\" \"npm run type:check:server\" \"npm run type:check:client\"",
@@ -26,7 +27,8 @@
     "lint": "node ./scripts/lint.js",
     "precommit": "node scripts/hooks/run-precommit.js",
     "test": "vitest run --config vitest.config.ts",
-    "test:watch": "vitest --config vitest.config.ts"
+    "test:watch": "vitest --config vitest.config.ts",
+    "package:docker": "node scripts/package-docker.mjs"
   },
   "dependencies": {
     "@nestjs/axios": "^4.0.1",
@@ -110,6 +112,7 @@
     "echarts-for-react": "~3.0.2",
     "embla-carousel-react": "^8.6.0",
     "eslint": "^9.35.0",
+    "fflate": "^0.8.2",
     "framer-motion": "^12.38.0",
     "gsap": "^3.13.0",
     "input-otp": "^1.4.2",

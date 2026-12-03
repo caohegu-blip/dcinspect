@@ -17,6 +17,7 @@ const configLinks = [
   { to: '/templates', key: 'templates', icon: Settings },
   { to: '/plans', key: 'plans', icon: CalendarDays },
   { to: '/users', key: 'userTitle', icon: Users },
+  { to: '/reminder-settings', key: 'reminderSettingsTitle', icon: Settings },
 ] as const;
 
 function Brand() {
@@ -26,7 +27,7 @@ function Brand() {
 function Links({ onNavigate }: { onNavigate?: () => void }) {
   const { t } = useTranslation('ui');
   const { user } = useAuth();
-  const group = (title: string, links: ReadonlyArray<{ to: string; key: string; icon: typeof ClipboardList }>) => <><div className="nav-section">{title}</div>{links.filter((link) => link.to !== '/users' || user?.role === 'admin').map(({ to, key, icon: Icon }) => <NavLink key={to} to={to} onClick={onNavigate} className={({ isActive }) => `nav-link ${isActive ? 'active' : ''}`}><Icon size={17} />{t(key)}</NavLink>)}</>;
+  const group = (title: string, links: ReadonlyArray<{ to: string; key: string; icon: typeof ClipboardList }>) => <><div className="nav-section">{title}</div>{links.filter((link) => (link.to !== '/users' || user?.role === 'admin') && (link.to !== '/reminder-settings' || user?.role === 'admin')).map(({ to, key, icon: Icon }) => <NavLink key={to} to={to} onClick={onNavigate} className={({ isActive }) => `nav-link ${isActive ? 'active' : ''}`}><Icon size={17} />{t(key)}</NavLink>)}</>;
   return <nav>{group(t('workbench'), workLinks)}{group(t('assetConfig'), configLinks)}</nav>;
 }
 function UserFoot({ onLogout, onNavigate }: { onLogout: () => void; onNavigate?: () => void }) {

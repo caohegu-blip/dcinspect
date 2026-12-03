@@ -1,0 +1,15 @@
+services:
+  app:
+    build: .
+    ports:
+      - "0.0.0.0:12000:3000"
+    volumes:
+      - dcinspect_data:/data
+    environment:
+      FEISHU_TASK_WEBHOOK_URL: ${FEISHU_TASK_WEBHOOK_URL:-}
+      DCINSPECT_PUBLIC_URL: ${DCINSPECT_PUBLIC_URL:-}
+    restart: unless-stopped
+    init: true
+
+volumes:
+  dcinspect_data:

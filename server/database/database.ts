@@ -1,5 +1,5 @@
 import { mkdirSync } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import Database from 'better-sqlite3';
 import { drizzle, type BetterSQLite3Database } from 'drizzle-orm/better-sqlite3';
 import * as schema from './schema';
@@ -8,7 +8,7 @@ export const LOCAL_DATABASE = Symbol('LOCAL_DATABASE');
 export type LocalDatabase = BetterSQLite3Database<typeof schema>;
 export interface LocalDatabaseHandle { db: LocalDatabase; close(): void }
 
-const CURRENT_SCHEMA_VERSION = 4;
+const CURRENT_SCHEMA_VERSION = 7;
 const CREATE_SCHEMA_SQL = `
 CREATE TABLE IF NOT EXISTS seed_repair_markers (id TEXT PRIMARY KEY);
 CREATE TABLE IF NOT EXISTS users (id TEXT PRIMARY KEY, username TEXT NOT NULL UNIQUE, password_hash TEXT NOT NULL, name TEXT NOT NULL, name_th TEXT, employee_id TEXT NOT NULL UNIQUE, role TEXT NOT NULL, enabled INTEGER NOT NULL DEFAULT 1, must_change_password INTEGER NOT NULL DEFAULT 0, session_version INTEGER NOT NULL DEFAULT 0, _created_at TEXT NOT NULL, _updated_at TEXT NOT NULL);
@@ -44,6 +44,11 @@ CREATE TABLE IF NOT EXISTS check_tasks (id TEXT PRIMARY KEY, task_no TEXT NOT NU
 CREATE INDEX IF NOT EXISTS idx_check_tasks_executor_date ON check_tasks(executor_id, planned_date);
 CREATE TABLE IF NOT EXISTS exception_orders (id TEXT PRIMARY KEY, order_no TEXT NOT NULL, task_id TEXT, task_no TEXT, room_name TEXT, room_name_th TEXT, item_name TEXT, item_name_th TEXT, level TEXT NOT NULL, description TEXT NOT NULL, photos TEXT NOT NULL DEFAULT '[]', reporter_id TEXT NOT NULL, reporter_name TEXT NOT NULL, reporter_name_th TEXT, handler_id TEXT, handler_name TEXT, handler_name_th TEXT, handle_note TEXT, handle_photos TEXT NOT NULL DEFAULT '[]', status TEXT NOT NULL DEFAULT 'open', acceptor_id TEXT, acceptor_name TEXT, acceptor_name_th TEXT, accept_note TEXT, closed_at TEXT, _created_at TEXT NOT NULL, _created_by TEXT, _updated_at TEXT NOT NULL, _updated_by TEXT);
 CREATE INDEX IF NOT EXISTS idx_exception_orders_status ON exception_orders(status);
+CREATE TABLE IF NOT EXISTS reminder_settings (id TEXT PRIMARY KEY, enabled INTEGER NOT NULL DEFAULT 0, webhook TEXT, public_url TEXT, _updated_at TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS task_reminders (task_id TEXT PRIMARY KEY, feishu_user_id TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'pending', attempts INTEGER NOT NULL DEFAULT 0, next_attempt_at TEXT NOT NULL, lease_until TEXT, last_error TEXT, _created_at TEXT NOT NULL, sent_at TEXT);
+CREATE INDEX IF NOT EXISTS idx_task_reminders_due ON task_reminders(status, next_attempt_at);
+CREATE TABLE IF NOT EXISTS admin_alerts (id TEXT PRIMARY KEY, event_type TEXT NOT NULL, task_id TEXT NOT NULL, recipients TEXT NOT NULL DEFAULT '[]', items TEXT NOT NULL DEFAULT '[]', status TEXT NOT NULL DEFAULT 'pending', attempts INTEGER NOT NULL DEFAULT 0, next_attempt_at TEXT NOT NULL, lease_until TEXT, last_error TEXT, _created_at TEXT NOT NULL, sent_at TEXT, UNIQUE(event_type, task_id));
+CREATE INDEX IF NOT EXISTS idx_admin_alerts_due ON admin_alerts(status, next_attempt_at);
 CREATE TABLE IF NOT EXISTS assignment_events (id TEXT PRIMARY KEY, entity_type TEXT NOT NULL, entity_id TEXT NOT NULL, from_user_id TEXT, to_user_id TEXT NOT NULL, actor_user_id TEXT NOT NULL, _created_at TEXT NOT NULL);
 CREATE INDEX IF NOT EXISTS idx_assignment_events_entity ON assignment_events(entity_type, entity_id);
 CREATE TABLE IF NOT EXISTS inspection_records (id TEXT PRIMARY KEY, room_name TEXT NOT NULL, inspector_id TEXT NOT NULL, inspector_name TEXT NOT NULL, status TEXT NOT NULL, remark TEXT, items TEXT NOT NULL DEFAULT '[]', _created_at TEXT NOT NULL, _created_by TEXT, _updated_at TEXT NOT NULL, _updated_by TEXT);
@@ -87,7 +92,12 @@ export function createLocalDatabase(path: string): LocalDatabaseHandle {
 }
 
 export function defaultDataDirectory(): string {
-  return process.env.DCINSPECT_DATA_DIR ?? join(process.env.LOCALAPPDATA ?? process.cwd(), 'dcinspect');
+  const override = process.env.DCINSPECT_DATA_DIR;
+  if (override !== undefined) {
+    if (!override.trim()) throw new Error('DCINSPECT_DATA_DIR must not be empty.');
+    return resolve(override);
+  }
+  return resolve(process.cwd(), '..', 'localdata');
 }
 
 export function defaultDatabasePath(): string {

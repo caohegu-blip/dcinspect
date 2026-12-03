@@ -191,6 +191,14 @@ describe('JWT secret resolution', () => {
 });
 
 describe('AuthModule JWT configuration', () => {
+  it('defers key creation until Nest application initialization', async () => {
+    delete process.env.DCINSPECT_JWT_SECRET;
+    const directory = temporaryDirectory('dcinspect-deferred-key-');
+    process.env.DCINSPECT_DATA_DIR = join(directory, 'not-started');
+    vi.resetModules();
+    await import('./auth.module');
+    expect(existsSync(join(directory, 'not-started'))).toBe(false);
+  }, 15_000);
   it('does not use the known static development fallback', async () => {
     delete process.env.DCINSPECT_JWT_SECRET;
     process.env.DCINSPECT_DATA_DIR = temporaryDirectory();
@@ -199,10 +207,10 @@ describe('AuthModule JWT configuration', () => {
     const { AuthModule } = await import('./auth.module');
     const imports = Reflect.getMetadata('imports', AuthModule) as Array<{
       module?: unknown;
-      providers?: Array<{ provide?: unknown; useValue?: { secret?: string } }>;
+      providers?: Array<{ provide?: unknown; useFactory?: () => Promise<{ secret?: string }> }>;
     }>;
     const jwtModule = imports.find((moduleImport) => moduleImport.module === JwtModule);
-    const options = jwtModule?.providers?.find((provider) => provider.provide === 'JWT_MODULE_OPTIONS')?.useValue;
+    const options = await jwtModule?.providers?.find((provider) => provider.provide === 'JWT_MODULE_OPTIONS')?.useFactory?.();
 
     expect(options?.secret).toMatch(/^[A-Za-z0-9_-]{43}$/);
     expect(options?.secret).not.toBe('change-me-in-local-environment');

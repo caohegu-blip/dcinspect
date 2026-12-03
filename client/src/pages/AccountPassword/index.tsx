@@ -1,16 +1,18 @@
 import { useState, type FormEvent } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { Activity, ArrowRight, LogOut } from 'lucide-react';
 import { changeOwnPassword } from '@client/src/api/users';
 import { errorMessage, localizedError } from '@client/src/api/http';
-import { logout, replaceSession, useAuth } from '@client/src/app/auth';
+import { logout, replaceSession, safeTaskReturnPath, useAuth } from '@client/src/app/auth';
 import { LanguageSwitcher } from '@client/src/components/LanguageSwitcher';
 
 export default function AccountPasswordPage() {
   const { t } = useTranslation(['ui', 'common', 'validation']);
   const { user } = useAuth();
   const navigate = useNavigate();
+  const { state } = useLocation();
+  const returnTo = safeTaskReturnPath((state as { returnTo?: unknown } | null)?.returnTo);
   const [currentPassword, setCurrentPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
   const [confirmation, setConfirmation] = useState('');
@@ -26,7 +28,7 @@ export default function AccountPasswordPage() {
       const result = await changeOwnPassword({ currentPassword, newPassword });
       replaceSession(result);
       setCurrentPassword(''); setNewPassword(''); setConfirmation('');
-      navigate('/tasks', { replace: true });
+      navigate(returnTo, { replace: true });
     } catch (changeError) { setError(changeError); }
     finally { setBusy(false); }
   }

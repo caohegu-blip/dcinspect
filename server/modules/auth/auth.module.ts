@@ -9,9 +9,8 @@ import { LocalRolesGuard } from './roles.guard';
 
 @Module({
   imports: [
-    JwtModule.register({
-      secret: resolveJwtSecret(),
-      signOptions: { expiresIn: '8h' },
+    JwtModule.registerAsync({
+      useFactory: () => ({ secret: resolveJwtSecret(), signOptions: { expiresIn: '8h' } }),
     }),
   ],
   controllers: [AuthController, UsersController],

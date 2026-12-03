@@ -14,6 +14,8 @@ import { ExceptionOrdersService } from './exception-orders.service';
 import { StatsController } from './stats.controller';
 import { StatsService } from './stats.service';
 import { PatrolAutomationService } from './patrol.automation';
+import { FeishuTaskReminderService } from './task-reminders.service';
+import { ReminderSettingsController } from './reminder-settings.controller';
 import { PhotosController } from './photos.controller';
 import { FilesController } from './files.controller';
 
@@ -24,6 +26,7 @@ import { FilesController } from './files.controller';
     CheckTemplatesController,
     CheckPlansController,
     CheckTasksController,
+    ReminderSettingsController,
     ExceptionsController,
     StatsController,
     PhotosController,
@@ -35,6 +38,7 @@ import { FilesController } from './files.controller';
     CheckTemplatesService,
     CheckPlansService,
     CheckTasksService,
+    FeishuTaskReminderService,
     ExceptionOrdersService,
     StatsService,
     PatrolAutomationService,
