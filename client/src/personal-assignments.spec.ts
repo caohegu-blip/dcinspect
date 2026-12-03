@@ -37,6 +37,11 @@ describe('personal assignment UI contract', () => {
     expect(room).toContain('form.ownerId === initial.ownerId');
     expect(room).toContain('delete payload.ownerId');
   });
+  it('flags unavailable task and exception assignees and shows user plan bindings', () => {
+    expect(source('pages/Tasks/index.tsx')).toContain('taskNeedsReassign');
+    expect(source('pages/Exceptions/index.tsx')).toContain('exceptionNeedsReassign');
+    expect(source('pages/Users/index.tsx')).toContain('userPlanBindings');
+  });
   it('provides symmetrical Chinese and Thai assignment labels', () => {
     const zh = JSON.parse(source('../../shared/locales/zh/ui.json')) as Record<string, string>;
     const th = JSON.parse(source('../../shared/locales/th/ui.json')) as Record<string, string>;

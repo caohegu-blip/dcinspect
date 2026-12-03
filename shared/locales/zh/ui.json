@@ -323,5 +323,9 @@
   "exceptionReassignSuccess": "异常单已重派",
   "planNeedsAssignee": "待指定人员",
   "planNeedsAssigneeHelp": "原执行人不可用。请编辑选择有效人员，然后手动启用计划。",
-  "planChooseAssigneeFirst": "请先选择有效执行人再启用计划。"
+  "planChooseAssigneeFirst": "请先选择有效执行人再启用计划。",
+  "taskNeedsReassign": "执行人不可用，待重派",
+  "exceptionNeedsReassign": "处理人不可用，待重派",
+  "userPlanBindings": "关联计划：{{count}} 个",
+  "userAssignmentHelp": "如有旧任务或异常待处理，请在任务与异常页面重派。"
 }

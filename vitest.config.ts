@@ -11,6 +11,8 @@ export default defineConfig({
   },
   test: {
     environment: 'node',
+    pool: 'threads',
+    maxWorkers: 1,
     include: ['client/**/*.spec.ts', 'server/**/*.spec.ts', 'shared/**/*.spec.ts'],
   },
 });
